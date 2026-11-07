@@ -27,10 +27,12 @@
 
 /* Qt includes: */
 #include <QDir>
+#include <QBuffer>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QImageReader>
 #include <QLockFile>
 #include <QProcess>
 #include <QRandomGenerator>
@@ -469,13 +471,27 @@ void UIPhoneBackend::complete(bool fSuccess, const QString &strMessage)
 void UIPhoneBackend::runTool(const QString &strProgram, const QStringList &arguments, int cMsTimeout,
                            const Completion &completion, const QByteArray &input)
 {
+    runToolBytes(strProgram, arguments, cMsTimeout,
+        [completion](bool fSuccess, const QByteArray &data, const QString &strReason)
+    {
+        QString strOutput = QString::fromUtf8(data).trimmed();
+        if (!strReason.isEmpty())
+            strOutput = strReason + '\n' + strOutput;
+        completion(fSuccess, strOutput);
+    }, input);
+}
+
+void UIPhoneBackend::runToolBytes(const QString &strProgram, const QStringList &arguments, int cMsTimeout,
+                                const RawCompletion &completion, const QByteArray &input,
+                                int cbMaxOutput, bool fMergeChannels)
+{
     QProcess *pProcess = new QProcess(this);
     m_pCommand = pProcess;
     pProcess->setProgram(strProgram);
     pProcess->setArguments(arguments);
     pProcess->setProcessEnvironment(toolEnvironment());
     pProcess->setWorkingDirectory(m_strSdkRoot);
-    pProcess->setProcessChannelMode(QProcess::MergedChannels);
+    pProcess->setProcessChannelMode(fMergeChannels ? QProcess::MergedChannels : QProcess::SeparateChannels);
     QTimer *pTimer = new QTimer(pProcess);
     pTimer->setSingleShot(true);
     const QSharedPointer<QByteArray> pOutput(new QByteArray);
@@ -484,25 +500,25 @@ void UIPhoneBackend::runTool(const QString &strProgram, const QStringList &argum
     {
         pTimer->stop();
         pProcess->disconnect(this);
-        QString strOutput = QString::fromUtf8(*pOutput).trimmed();
-        if (!strReason.isEmpty())
-            strOutput = strReason + '\n' + strOutput;
-        else if (*pLimitExceeded)
-            strOutput = tr("SDK tool exceeded its time/output limit.") + '\n' + strOutput;
+        QString strError = strReason;
+        if (strError.isEmpty() && *pLimitExceeded)
+            strError = tr("SDK tool exceeded its time/output limit.");
         m_pCommand = 0;
         pProcess->deleteLater();
-        completion(fSuccess && !*pLimitExceeded, strOutput);
+        completion(fSuccess && !*pLimitExceeded, *pOutput, strError);
     };
-    connect(pProcess, &QProcess::readyReadStandardOutput, this, [pProcess, pOutput, pLimitExceeded]()
+    connect(pProcess, &QProcess::readyReadStandardOutput, this, [pProcess, pOutput, pLimitExceeded, cbMaxOutput]()
     {
         pOutput->append(pProcess->readAllStandardOutput());
-        if (pOutput->size() > 65536)
+        if (pOutput->size() > cbMaxOutput)
         {
             *pLimitExceeded = true;
-            pOutput->truncate(65536);
+            pOutput->truncate(cbMaxOutput);
             pProcess->kill();
         }
     });
+    if (!fMergeChannels)
+        connect(pProcess, &QProcess::readyReadStandardError, this, [pProcess]() { pProcess->readAllStandardError(); });
     connect(pProcess, &QProcess::started, this, [pProcess, input]()
     {
         if (!input.isEmpty())
@@ -520,9 +536,12 @@ void UIPhoneBackend::runTool(const QString &strProgram, const QStringList &argum
             finish(false, tr("Could not start the SDK tool. Check its installation and permissions."));
     });
     connect(pProcess, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
-            [finish, pProcess, pOutput](int iCode, QProcess::ExitStatus enmStatus)
+            [finish, pProcess, pOutput, pLimitExceeded, cbMaxOutput](int iCode, QProcess::ExitStatus enmStatus)
     {
-        pOutput->append(pProcess->readAllStandardOutput().left(qMax(0, 65536 - pOutput->size())));
+        const QByteArray remaining = pProcess->readAllStandardOutput();
+        if (remaining.size() > cbMaxOutput - pOutput->size())
+            *pLimitExceeded = true;
+        pOutput->append(remaining.left(qMax(0, cbMaxOutput - pOutput->size())));
         const bool fSuccess = enmStatus == QProcess::NormalExit && iCode == 0;
         finish(fSuccess, fSuccess ? QString() : tr("SDK tool failed or exceeded its time/output limit (exit %1).").arg(iCode));
     });
@@ -637,6 +656,7 @@ void UIPhoneBackend::refresh()
     if (!beginOperation(true))
         return;
     loadCatalog();
+    expireStartups();
     runTool(toolPath("adb"), QStringList() << "devices", 15000, [this](bool fSuccess, const QString &strOutput)
     {
         if (!fSuccess)
@@ -651,22 +671,71 @@ void UIPhoneBackend::refresh()
             it->m_strSerial.clear();
             it->m_fBooted = false;
             it->m_fStarting = m_refreshStarting.contains(it.key());
-            if (it->m_fStarting && m_refreshStarting.value(it.key()).elapsed() > 300000)
-            {
-                it->m_fStarting = false;
-                it->m_strProblem = tr("Boot timed out. Check the phone log. If graphics failed, try Cold Boot with Software Graphics.");
-                m_refreshStarting.remove(it.key());
-            }
         }
         QStringList serials;
         foreach (const QString &strLine, strOutput.split('\n'))
         {
-            const QRegularExpressionMatch match = QRegularExpression("\\A(emulator-([0-9]{4,5}))\\s+device(?:\\s|$)").match(strLine);
+            const QRegularExpressionMatch match = QRegularExpression("\\A(emulator-([0-9]{4,5}))\\s+(?:device|offline)(?:\\s|$)").match(strLine);
             const int iPort = match.captured(2).toInt();
             if (match.hasMatch() && iPort >= 5554 && iPort <= 5682 && iPort % 2 == 0)
                 serials << match.captured(1);
         }
         queryNextDevice(serials);
+    });
+}
+
+void UIPhoneBackend::expireStartups()
+{
+    for (auto it = m_starting.begin(); it != m_starting.end();)
+    {
+        if (it.value().elapsed() <= 300000)
+        {
+            ++it;
+            continue;
+        }
+        if (m_devices.contains(it.key()))
+        {
+            UIPhoneDevice &device = m_devices[it.key()];
+            device.m_fStarting = false;
+            device.m_strProblem = tr("Android has not completed booting after five minutes. Check the startup log, "
+                                     "then try Cold Boot with Software Graphics.");
+        }
+        it = m_starting.erase(it);
+    }
+}
+
+void UIPhoneBackend::requestPreview(const QString &strId)
+{
+    const UIPhoneDevice device = m_devices.value(strId);
+    if (isBusy() || !uiPhoneValidId(strId) || (!device.m_fBooted && !device.m_fStarting)
+        || device.m_strSerial.isEmpty() || !beginOperation(true))
+        return;
+    runTool(toolPath("adb"), QStringList() << "-s" << device.m_strSerial << "emu" << "avd" << "name", 5000,
+        [this, strId, device](bool fSuccess, const QString &strName)
+    {
+        if (!fSuccess || strName.section('\n', 0, 0).trimmed() != strId)
+        {
+            setBusy(false);
+            emit sigPreviewReady(strId, QImage());
+            return;
+        }
+        runToolBytes(toolPath("adb"), QStringList() << "-s" << device.m_strSerial << "exec-out" << "screencap" << "-p", 8000,
+            [this, strId](bool fCaptured, const QByteArray &data, const QString &)
+        {
+            QImage image;
+            if (fCaptured)
+            {
+                QBuffer buffer;
+                buffer.setData(data);
+                buffer.open(QIODevice::ReadOnly);
+                QImageReader reader(&buffer, "PNG");
+                const QSize size = reader.size();
+                if (size.isValid() && size.width() <= 4096 && size.height() <= 4096)
+                    image = reader.read();
+            }
+            setBusy(false);
+            emit sigPreviewReady(strId, image);
+        }, QByteArray(), 4 * 1024 * 1024, false);
     });
 }
 
@@ -726,50 +795,80 @@ void UIPhoneBackend::startPhone(const QString &strId, bool fColdBoot, bool fSoft
     if (!beginOperation())
         return;
     loadCatalog();
-    if (   !m_devices.contains(strId) || !m_devices.value(strId).m_strSerial.isEmpty()
-        || m_starting.contains(strId))
+    if (!m_devices.contains(strId) || !m_devices.value(strId).m_strSerial.isEmpty() || m_starting.contains(strId))
     {
         complete(false, tr("Choose a stopped phone. Refresh its status before starting it again."));
         return;
     }
-    runTool(toolPath("emulator"), QStringList("-accel-check"), 15000,
-            [this, strId, fColdBoot, fSoftwareGraphics](bool fSuccess, const QString &strOutput)
+    runTool(toolPath("adb"), QStringList("start-server"), 15000,
+            [this, strId, fColdBoot, fSoftwareGraphics](bool fAdbReady, const QString &strAdbOutput)
     {
-        if (!fSuccess)
+        if (!fAdbReady)
         {
-            complete(false, tr("Hardware acceleration is unavailable. %1").arg(strOutput));
+            complete(false, tr("Cannot start the Android Debug Bridge. %1").arg(strAdbOutput));
             return;
         }
-        QLockFile lock(m_strDataRoot + '/' + strId + ".start.lock");
-        if (!lock.tryLock())
+        runTool(toolPath("emulator"), QStringList("-accel-check"), 15000,
+                [this, strId, fColdBoot, fSoftwareGraphics](bool fSuccess, const QString &strOutput)
         {
-            complete(false, tr("Another Navebox instance is starting this phone."));
-            return;
-        }
-        QProcess process;
-        process.setProgram(toolPath("emulator"));
-        const QString strGraphics = fSoftwareGraphics ? QStringLiteral("software") : QStringLiteral("auto");
-        QStringList arguments = QStringList() << "-avd" << strId << "-accel" << "on" << "-gpu" << strGraphics;
-        if (fColdBoot || fSoftwareGraphics)
-            arguments << "-no-snapshot-load";
-        if (fSoftwareGraphics)
-            arguments << "-no-snapshot-save";
-        process.setArguments(arguments);
-        process.setProcessEnvironment(toolEnvironment());
-        process.setWorkingDirectory(m_strSdkRoot);
-        process.setStandardInputFile(QProcess::nullDevice());
-        process.setProcessChannelMode(QProcess::MergedChannels);
-        process.setStandardOutputFile(m_strDataRoot + '/' + strId + ".log", QIODevice::Truncate);
-        if (!process.startDetached())
-        {
-            complete(false, tr("Could not start Android Emulator. Check the SDK installation."));
-            return;
-        }
-        m_starting[strId].start();
-        m_devices[strId].m_fStarting = true;
-        m_devices[strId].m_strProblem.clear();
-        complete(true, tr("Phone is starting in its own window. Its status will change to Ready when Android finishes booting."));
+            if (!fSuccess)
+            {
+                complete(false, tr("Hardware acceleration is unavailable. %1").arg(strOutput));
+                return;
+            }
+            launchPhone(strId, fColdBoot, fSoftwareGraphics);
+        });
     });
+}
+
+void UIPhoneBackend::launchPhone(const QString &strId, bool fColdBoot, bool fSoftwareGraphics)
+{
+    const QString strLog = m_strDataRoot + '/' + strId + ".log";
+    QFile previousLog(strLog);
+    if (!fColdBoot && !fSoftwareGraphics && previousLog.open(QIODevice::ReadOnly))
+    {
+        const QByteArray output = previousLog.read(128 * 1024);
+        fSoftwareGraphics = output.contains("Navebox: renderer=software")
+                         || (!output.contains("Boot completed")
+                             && (output.contains("Software OpenGL failed") || output.contains("VK_ERROR")));
+    }
+    previousLog.close();
+    QLockFile lock(m_strDataRoot + '/' + strId + ".start.lock");
+    if (!lock.tryLock())
+    {
+        complete(false, tr("Another Navebox instance is starting this phone."));
+        return;
+    }
+    QProcess process;
+    process.setProgram(toolPath("emulator"));
+    const QString strGraphics = fSoftwareGraphics ? QStringLiteral("software") : QStringLiteral("auto");
+    QStringList arguments = QStringList() << "-avd" << strId << "-accel" << "on" << "-gpu" << strGraphics;
+    if (fColdBoot || fSoftwareGraphics)
+        arguments << "-no-snapshot-load";
+    if (fSoftwareGraphics)
+        arguments << "-no-snapshot-save";
+    if (fSoftwareGraphics)
+        arguments << "-feature" << "-Vulkan";
+    process.setArguments(arguments);
+    process.setProcessEnvironment(toolEnvironment());
+    process.setWorkingDirectory(m_strSdkRoot);
+    process.setStandardInputFile(QProcess::nullDevice());
+    process.setProcessChannelMode(QProcess::MergedChannels);
+    if (QFileInfo(strLog).isSymLink() || !uiPhoneWrite(strLog, ("Navebox: renderer=" + strGraphics + '\n').toUtf8()))
+    {
+        complete(false, tr("Cannot write the phone startup log."));
+        return;
+    }
+    process.setStandardOutputFile(strLog, QIODevice::Append);
+    if (!process.startDetached())
+    {
+        complete(false, tr("Could not start Android Emulator. Check the SDK installation."));
+        return;
+    }
+    m_starting[strId].start();
+    m_devices[strId].m_fStarting = true;
+    m_devices[strId].m_strProblem.clear();
+    complete(true, tr("Phone is starting in its own window. Its status will change to Ready when Android finishes booting."));
 }
 
 void UIPhoneBackend::verifiedCommand(const QString &strId, const QStringList &arguments, int cMsTimeout)
@@ -800,6 +899,7 @@ void UIPhoneBackend::verifiedCommand(const QString &strId, const QStringList &ar
                 m_devices[strId].m_strSerial.clear();
                 m_devices[strId].m_fBooted = false;
                 m_devices[strId].m_fStarting = false;
+                m_devices[strId].m_strProblem.clear();
                 m_starting.remove(strId);
             }
             complete(fCommandSuccess, strCommandOutput.isEmpty() && fCommandSuccess

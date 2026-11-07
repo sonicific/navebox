@@ -37,12 +37,13 @@
 #include "UIMedium.h"
 #include "UIMediumEnumerator.h"
 #include "UINotificationCenter.h"
+#include "UINetworkAttachmentEditor.h"
 #include "UIWizardNewVM.h"
+#include "UIWizardNewVMEditors.h"
+#include "UIWindowsGuestOptions.h"
+#include "UIWindowsGuestProvisioning.h"
 #include "UIWizardNewVMNameOSTypePage.h"
-#include "UIWizardNewVMUnattendedPage.h"
-#include "UIWizardNewVMHardwarePage.h"
 #include "UIWizardNewVMExpertPage.h"
-#include "UIWizardNewVMSummaryPage.h"
 
 /* COM includes: */
 #include "CAudioAdapter.h"
@@ -51,11 +52,17 @@
 #include "CGraphicsAdapter.h"
 #include "CExtPackManager.h"
 #include "CMediumFormat.h"
+#include "CNetworkAdapter.h"
 #include "CPlatform.h"
+#include "CPlatformProperties.h"
 #include "CPlatformX86.h"
 #include "CStorageController.h"
+#include "CSystemProperties.h"
 #include "CUSBController.h"
 #include "CUSBDeviceFilters.h"
+
+/* VirtualBox interface declarations: */
+#include <VBox/com/VirtualBox.h>
 
 /* Namespaces: */
 using namespace UIExtraDataDefs;
@@ -78,7 +85,8 @@ UIWizardNewVM::UIWizardNewVM(QWidget *pParent,
     , m_fEFIEnabled(false)
     , m_iCPUCount(1)
     , m_iMemorySize(0)
-    , m_iUnattendedInstallPageIndex(-1)
+    , m_pWindowsGuestOptions(0)
+    , m_fWindowsInstallCustomized(false)
     , m_uMediumVariant(0)
     , m_uMediumSize(0)
     , m_enmDiskSource(SelectedDiskSource_New)
@@ -87,13 +95,10 @@ UIWizardNewVM::UIWizardNewVM(QWidget *pParent,
     , m_strInitialISOFilePath(strISOFilePath)
 {
 #ifndef VBOX_WS_MAC
-    /* Assign watermark: */
     setPixmapName(":/wizard_new_welcome.png");
-#else /* VBOX_WS_MAC */
-    /* Assign background image: */
+#else
     setPixmapName(":/wizard_new_welcome_bg.png");
-#endif /* VBOX_WS_MAC */
-
+#endif
     /* Create installer: */
     m_comUnattended = gpGlobalSession->virtualBox().CreateUnattendedInstaller();
     AssertMsg(!m_comUnattended.isNull(), ("Could not create unattended installer!\n"));
@@ -101,34 +106,14 @@ UIWizardNewVM::UIWizardNewVM(QWidget *pParent,
 
 void UIWizardNewVM::populatePages()
 {
-    switch (mode())
-    {
-        case WizardMode_Basic:
-        {
-            UIWizardNewVMNameOSTypePage *pNamePage = new UIWizardNewVMNameOSTypePage("tk_create-vm-name-os" /* help keyword*/);
-            addPage(pNamePage);
-            if (!m_strInitialISOFilePath.isEmpty())
-                pNamePage->setISOFilePath(m_strInitialISOFilePath);
-            m_iUnattendedInstallPageIndex = addPage(new UIWizardNewVMUnattendedPage("tk_create-vm-unattended-install" /* help keyword */));
-            setUnattendedPageVisible(false);
-            addPage(new UIWizardNewVMHardwarePage("tk_create-vm-hardware" /* help keyword*/));
-            addPage(new UIWizardNewVMSummaryPage);
-            break;
-        }
-        case WizardMode_Expert:
-        {
-            UIWizardNewVMExpertPage *pExpertPage = new UIWizardNewVMExpertPage(m_pActionPool);
-            addPage(pExpertPage);
-            if (!m_strInitialISOFilePath.isEmpty())
-                pExpertPage->setISOFilePath(m_strInitialISOFilePath);
-            break;
-        }
-        default:
-        {
-            AssertMsgFailed(("Invalid mode: %d", mode()));
-            break;
-        }
-    }
+    const CSystemProperties comProperties = gpGlobalSession->virtualBox().GetSystemProperties();
+    m_pWindowsGuestOptions = new UIWindowsGuestOptions(comProperties.GetMaxGuestMonitors(), this);
+    m_pWindowsGuestOptions->setBridgedAdapters(UINetworkAttachmentEditor::bridgedAdapters());
+    m_pWindowsGuestOptions->hide();
+    UIWizardNewVMExpertPage *pPage = new UIWizardNewVMExpertPage(m_pActionPool, m_pWindowsGuestOptions);
+    addPage(pPage);
+    if (!m_strInitialISOFilePath.isEmpty())
+        pPage->setISOFilePath(m_strInitialISOFilePath);
 }
 
 void UIWizardNewVM::cleanWizard()
@@ -144,6 +129,13 @@ void UIWizardNewVM::cleanWizard()
 
 bool UIWizardNewVM::createVM()
 {
+    const bool fCustomizeWindows = isWindowsGuestOptionsAvailable();
+    if (fCustomizeWindows && !m_pWindowsGuestOptions->isComplete())
+    {
+        cleanWizard();
+        return false;
+    }
+
     CVirtualBox vbox = gpGlobalSession->virtualBox();
 
     /* Create virtual machine: */
@@ -175,14 +167,105 @@ bool UIWizardNewVM::createVM()
     m_machine.SetCPUCount(iVPUCount);
     /* Correct the VRAM size since API does not take fullscreen memory requirements into account: */
     CGraphicsAdapter comGraphics = m_machine.GetGraphicsAdapter();
+    if (fCustomizeWindows && m_pWindowsGuestOptions->graphicsController() >= 0)
+    {
+        comGraphics.SetGraphicsControllerType(static_cast<KGraphicsControllerType>(m_pWindowsGuestOptions->graphicsController()));
+        if (!comGraphics.isOk())
+        {
+            UINotificationMessage::cannotChangeGraphicsAdapterParameter(comGraphics);
+            cleanWizard();
+            return false;
+        }
+    }
     comGraphics.SetVRAMSize(qMax(comGraphics.GetVRAMSize(),
                                  (ULONG)(UIGuestOSTypeHelpers::requiredVideoMemory(m_guestOSTypeId) / _1M)));
+    if (fCustomizeWindows && m_pWindowsGuestOptions->acceleration3D() != Qt::PartiallyChecked)
+    {
+        comGraphics.SetFeature(KGraphicsFeature_Acceleration3D, m_pWindowsGuestOptions->acceleration3D() == Qt::Checked);
+        if (!comGraphics.isOk())
+        {
+            UINotificationMessage::cannotChangeGraphicsAdapterParameter(comGraphics);
+            cleanWizard();
+            return false;
+        }
+    }
+    const ULONG cMonitors = fCustomizeWindows ? m_pWindowsGuestOptions->monitorCount() : 0;
+    if (cMonitors)
+    {
+        comGraphics.SetMonitorCount(cMonitors);
+        if (comGraphics.isOk())
+        {
+            CPlatformProperties comPlatformProperties = vbox.GetPlatformProperties(KPlatformArchitecture_x86);
+            if (!vbox.isOk())
+            {
+                UINotificationMessage::cannotAcquireVirtualBoxParameter(vbox);
+                cleanWizard();
+                return false;
+            }
+            ULONG uMinVRAM = 0;
+            ULONG uMaxVRAM = 0;
+            comPlatformProperties.GetSupportedVRAMRange(comGraphics.GetGraphicsControllerType(),
+                                                        comGraphics.IsFeatureEnabled(KGraphicsFeature_Acceleration3D),
+                                                        uMinVRAM, uMaxVRAM);
+            if (!comPlatformProperties.isOk())
+            {
+                UINotificationMessage::cannotAcquirePlatformPropertiesParameter(comPlatformProperties);
+                cleanWizard();
+                return false;
+            }
+            const ULONG uRequiredVRAM = UIGuestOSTypeHelpers::requiredVideoMemory(m_guestOSTypeId, cMonitors) / _1M;
+            comGraphics.SetVRAMSize(qBound(uMinVRAM, qMax(comGraphics.GetVRAMSize(), uRequiredVRAM), uMaxVRAM));
+        }
+        if (!comGraphics.isOk())
+        {
+            UINotificationMessage::cannotChangeGraphicsAdapterParameter(comGraphics);
+            cleanWizard();
+            return false;
+        }
+    }
     /* Enabled I/O APIC explicitly in we have more than 1 VCPU: */
     if (iVPUCount > 1)
         comFirmwareSettings.SetIOAPICEnabled(true);
 
     /* Set recommended firmware type: */
     comFirmwareSettings.SetFirmwareType(m_fEFIEnabled ? KFirmwareType_EFI : KFirmwareType_BIOS);
+
+    if (fCustomizeWindows && m_pWindowsGuestOptions->audioController() >= 0)
+    {
+        CAudioAdapter comAudio = m_machine.GetAudioSettings().GetAdapter();
+        comAudio.SetAudioController(static_cast<KAudioControllerType>(m_pWindowsGuestOptions->audioController()));
+        if (!comAudio.isOk())
+        {
+            UINotificationMessage::cannotChangeAudioAdapterParameter(comAudio);
+            cleanWizard();
+            return false;
+        }
+    }
+    if (fCustomizeWindows)
+    {
+        const QMap<QString, QString> identity = m_pWindowsGuestOptions->identityValues();
+        const QString strPrefix = m_fEFIEnabled ? QStringLiteral("VBoxInternal/Devices/efi/0/Config/")
+                                                : QStringLiteral("VBoxInternal/Devices/pcbios/0/Config/");
+        for (auto it = identity.cbegin(); it != identity.cend(); ++it)
+        {
+            const QString strValue = it.key() == QStringLiteral("DmiSystemUuid") ? it.value()
+                                    : QStringLiteral("string:") + it.value();
+            m_machine.SetExtraData(strPrefix + it.key(), strValue);
+            if (!m_machine.isOk())
+            {
+                UINotificationMessage::cannotChangeMachineParameter(m_machine);
+                cleanWizard();
+                return false;
+            }
+        }
+    }
+
+    /* The Windows provisioning command can now reference the configured adapter. */
+    if (isUnattendedEnabled() && !configureWindowsInstall(fCustomizeWindows))
+    {
+        cleanWizard();
+        return false;
+    }
 
     /* Register the VM prior to attaching hard disks: */
     vbox.RegisterMachine(m_machine);
@@ -208,6 +291,80 @@ bool UIWizardNewVM::createVM()
             return false;
         }
     }
+    return true;
+}
+
+bool UIWizardNewVM::configureWindowsInstall(bool fCustomizeWindows)
+{
+    const QString strTimeZone = fCustomizeWindows ? m_pWindowsGuestOptions->timeZone() : QString();
+    QString strMac = fCustomizeWindows ? m_pWindowsGuestOptions->macAddress() : QString();
+    if (fCustomizeWindows)
+    {
+        CNetworkAdapter comAdapter = m_machine.GetNetworkAdapter(0);
+        if (!m_machine.isOk())
+            return UINotificationMessage::cannotAcquireMachineParameter(m_machine);
+        AssertReturn(!comAdapter.isNull(), false);
+        comAdapter.SetAttachmentType(m_pWindowsGuestOptions->networkMode() == 1 ? KNetworkAttachmentType_Bridged
+                                                                              : KNetworkAttachmentType_NAT);
+        if (comAdapter.isOk() && m_pWindowsGuestOptions->networkMode() == 1)
+            comAdapter.SetBridgedInterface(m_pWindowsGuestOptions->bridgedAdapter());
+        if (comAdapter.isOk() && m_pWindowsGuestOptions->networkAdapterType() >= 0)
+            comAdapter.SetAdapterType(static_cast<KNetworkAdapterType>(m_pWindowsGuestOptions->networkAdapterType()));
+        if (!comAdapter.isOk())
+        {
+            UINotificationMessage::cannotChangeNetworkAdapterParameter(comAdapter);
+            return false;
+        }
+        if (strMac.isEmpty())
+        {
+            strMac = comAdapter.GetMACAddress();
+            if (!comAdapter.isOk())
+            {
+                UINotificationMessage::cannotAcquireNetworkAdapterParameter(comAdapter);
+                return false;
+            }
+        }
+        else
+        {
+            comAdapter.SetMACAddress(strMac);
+            if (!comAdapter.isOk())
+            {
+                UINotificationMessage::cannotChangeNetworkAdapterParameter(comAdapter);
+                return false;
+            }
+        }
+        if (m_pWindowsGuestOptions->secondaryNatEnabled())
+        {
+            CNetworkAdapter comSecondary = m_machine.GetNetworkAdapter(1);
+            if (!m_machine.isOk())
+                return UINotificationMessage::cannotAcquireMachineParameter(m_machine);
+            comSecondary.SetEnabled(true);
+            if (comSecondary.isOk())
+                comSecondary.SetAttachmentType(KNetworkAttachmentType_NAT);
+            if (comSecondary.isOk() && !m_pWindowsGuestOptions->secondaryMacAddress().isEmpty())
+                comSecondary.SetMACAddress(m_pWindowsGuestOptions->secondaryMacAddress());
+            if (!comSecondary.isOk())
+            {
+                UINotificationMessage::cannotChangeNetworkAdapterParameter(comSecondary);
+                return false;
+            }
+        }
+    }
+
+    const QString strCommand = UIWindowsGuestProvisioning::command(fCustomizeWindows ? m_pWindowsGuestOptions : 0, strMac);
+    const bool fHasSettings = !strTimeZone.isEmpty() || !strCommand.isEmpty();
+    if (!m_fWindowsInstallCustomized && !fHasSettings)
+        return true;
+
+    /* Also clear values left by a failed attempt if the user switches ISOs. */
+    m_fWindowsInstallCustomized = true;
+    m_comUnattended.SetTimeZone(strTimeZone);
+    if (!checkUnattendedInstallError(m_comUnattended))
+        return false;
+    m_comUnattended.SetPostInstallCommand(strCommand);
+    if (!checkUnattendedInstallError(m_comUnattended))
+        return false;
+    m_fWindowsInstallCustomized = fHasSettings;
     return true;
 }
 
@@ -599,8 +756,6 @@ bool UIWizardNewVM::skipUnattendedInstall() const
 void UIWizardNewVM::setSkipUnattendedInstall(bool fSkipUnattendedInstall)
 {
     m_fSkipUnattendedInstall = fSkipUnattendedInstall;
-    /* We hide/show unattended install page depending on the value of isUnattendedEnabled: */
-    setUnattendedPageVisible(isUnattendedEnabled());
 }
 
 bool UIWizardNewVM::EFIEnabled() const
@@ -632,8 +787,6 @@ void UIWizardNewVM::setISOFilePath(const QString &strISOFilePath)
     for (int i = 0; i < indices.size(); ++i)
         qIndices << indices[i];
     setDetectedWindowsImageNamesAndIndices(m_comUnattended.GetDetectedImageNames(), qIndices);
-    /* We hide/show unattended install page depending on the value of isUnattendedEnabled: */
-    setUnattendedPageVisible(isUnattendedEnabled());
 }
 
 QString UIWizardNewVM::userName() const
@@ -845,16 +998,19 @@ bool UIWizardNewVM::isGuestOSTypeWindows() const
     return m_strGuestOSFamilyId.contains("windows", Qt::CaseInsensitive);
 }
 
+bool UIWizardNewVM::isWindowsGuestOptionsAvailable() const
+{
+    if (!isUnattendedEnabled())
+        return false;
+    const QString strOs = detectedOSTypeId();
+    return strOs.startsWith(GUEST_OS_ID_STR_PARTIAL("Windows10"))
+        || strOs.startsWith(GUEST_OS_ID_STR_PARTIAL("Windows11"));
+}
+
 bool UIWizardNewVM::isProductKeyRequired() const
 {
     AssertReturn(!m_comUnattended.isNull(), false);
     return m_comUnattended.GetProductKeyRequired();
-}
-
-void UIWizardNewVM::setUnattendedPageVisible(bool fVisible)
-{
-    if (m_iUnattendedInstallPageIndex != -1)
-        setPageVisible(m_iUnattendedInstallPageIndex, fVisible);
 }
 
 bool UIWizardNewVM::checkUnattendedInstallError(const CUnattended &comUnattended) const

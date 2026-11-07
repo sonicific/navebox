@@ -49,6 +49,7 @@ class QPushButton;
 class QSpinBox;
 class QVBoxLayout;
 class UIPhoneBackend;
+class QIPhonePreview;
 struct UIPhoneDevice;
 
 /** Phone creation and runtime controls, independent of the VirtualBox VM API. */
@@ -124,6 +125,9 @@ private:
     QWidget *m_pDeviceView;     /**< Split device list and details. */
     QWidget *m_pSelectedDetails; /**< Sections shown for a selected phone. */
     QLabel *m_pNoSelection;     /**< Shown before a phone is selected. */
+    QIPhonePreview *m_pLivePreview; /**< Screen capture of the selected phone. */
+    QLabel *m_pLivePreviewTitle; /**< Preview card heading. */
+    QString m_strPreviewId;     /**< Device whose image is currently displayed. */
     QFormLayout *m_pIdentity;   /**< Selected phone identity and status. */
     QFormLayout *m_pHardware;   /**< Selected phone profile, RAM and CPUs. */
     QFormLayout *m_pScreen;     /**< Selected phone display configuration. */

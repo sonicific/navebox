@@ -80,6 +80,18 @@ Rules for adding a changelog entry to make them look more uniform:
     <itemizedlist>
 
       <listitem>
+        <para>Navebox GUI: Grouped new VM settings in numbered expandable sections, fixed
+          clipping in the CPU count field, and
+          added automatic account, password, and computer name defaults for
+          unattended Windows 10 and 11 installation. Added controls for the
+          system HTTP proxy, first adapter MAC address and DNS, time zone,
+          regional format, system locale for legacy apps, virtual monitor count,
+          and 3D acceleration. Restored the creation wizard artwork and added Presets,
+          expanded dual-adapter networking, AntiOS policies and guest PowerShell provisioning,
+          SMBIOS identity controls, and virtual GPU and audio model selection</para>
+      </listitem>
+
+      <listitem>
         <para>Navebox GUI: Added a Phones page beside Machines for creating private
           Android SDK virtual devices, checking acceleration, starting and
           stopping phones, monitoring boot completion, and installing APKs.
@@ -88,13 +100,18 @@ Rules for adding a changelog entry to make them look more uniform:
           icon and state in the list, with configuration displayed beside it.
           Phone creation offers display and hardware profile variation for
           testing and a software-rendered cold boot. Phone actions can interrupt
-          a status refresh.</para>
+          a status refresh. Added a live screen preview, initialize ADB before launch,
+          recover from previous graphics failures using software rendering without Vulkan
+          or Quick Boot snapshots, and report incomplete startup after five minutes even
+          when ADB is unavailable.</para>
       </listitem>
 
       <listitem>
         <para>Navebox GUI: Open the manager with expanded navigation and select
           Machines when available. Refine icons, spacing, and details panels
-          in the Machines and Phones views.</para>
+          in the Machines and Phones views. Match horizontal content padding to vertical
+          padding, soften the Machines list divider, lower the navigation branding slightly,
+          and separate dropdown arrows from toolbar actions.</para>
       </listitem>
 
       <listitem>

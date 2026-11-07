@@ -75,6 +75,60 @@ enum
     PhoneItemStateTextRole
 };
 
+/** Paints a bounded phone screen without letting image dimensions affect the layout. */
+class QIPhonePreview : public QWidget
+{
+public:
+    explicit QIPhonePreview(QWidget *pParent) : QWidget(pParent)
+    {
+        setObjectName(QStringLiteral("phoneLivePreview"));
+        setMinimumSize(150, 230);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    }
+
+    void setFrame(const QImage &image)
+    {
+        m_image = image;
+        update();
+    }
+
+    void setStatus(const QString &strStatus)
+    {
+        m_strStatus = strStatus;
+        setAccessibleDescription(strStatus);
+        update();
+    }
+
+    virtual QSize sizeHint() const RT_OVERRIDE { return QSize(220, 350); }
+
+protected:
+    virtual void paintEvent(QPaintEvent *) RT_OVERRIDE
+    {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        const QRect screen = rect().adjusted(6, 6, -6, -6);
+        painter.setPen(UIManagerStyle::borderColor(palette()));
+        painter.setBrush(QColor(24, 29, 39));
+        painter.drawRoundedRect(screen, 10, 10);
+        if (!m_image.isNull())
+        {
+            const QSize size = m_image.size().scaled(screen.size() - QSize(12, 12), Qt::KeepAspectRatio);
+            const QRect target(screen.center() - QPoint(size.width() / 2, size.height() / 2), size);
+            painter.setRenderHint(QPainter::SmoothPixmapTransform);
+            painter.drawImage(target, m_image);
+        }
+        else
+        {
+            painter.setPen(QColor(215, 223, 235));
+            painter.drawText(screen.adjusted(12, 12, -12, -12), Qt::AlignCenter | Qt::TextWordWrap, m_strStatus);
+        }
+    }
+
+private:
+    QImage m_image;
+    QString m_strStatus;
+};
+
 /** Paints two-line phone entries using the same selection surface as Machines. */
 class QIPhoneItemDelegate : public QStyledItemDelegate
 {
@@ -340,11 +394,39 @@ void UIPhoneManager::preparePhones(QVBoxLayout *pLayout)
     m_pNoSelection->setWordWrap(true);
     pDetailLayout->addWidget(m_pNoSelection, 1);
     m_pSelectedDetails = new QWidget(pDetails);
-    QVBoxLayout *pSections = new QVBoxLayout(m_pSelectedDetails);
+    QHBoxLayout *pColumns = new QHBoxLayout(m_pSelectedDetails);
+    pColumns->setContentsMargins(0, 0, 0, 0);
+    pColumns->setSpacing(8);
+    QWidget *pInformation = new QWidget(m_pSelectedDetails);
+    QVBoxLayout *pSections = new QVBoxLayout(pInformation);
     pSections->setContentsMargins(0, 0, 0, 0);
     pSections->setSpacing(8);
     preparePhoneDetails(pSections);
     pSections->addStretch();
+    pColumns->addWidget(pInformation, 1);
+    QFrame *pPreview = new QFrame(m_pSelectedDetails);
+    pPreview->setProperty("phoneDetailsCard", true);
+    pPreview->setMaximumWidth(300);
+    QVBoxLayout *pPreviewLayout = new QVBoxLayout(pPreview);
+    pPreviewLayout->setContentsMargins(1, 1, 1, 1);
+    pPreviewLayout->setSpacing(0);
+    QWidget *pPreviewHeader = new QWidget(pPreview);
+    pPreviewHeader->setProperty("phoneDetailsTitle", true);
+    QHBoxLayout *pPreviewHeaderLayout = new QHBoxLayout(pPreviewHeader);
+    pPreviewHeaderLayout->setContentsMargins(10, 5, 10, 5);
+    pPreviewHeaderLayout->setSpacing(6);
+    QLabel *pPreviewIcon = new QLabel(pPreviewHeader);
+    pPreviewIcon->setPixmap(UIIconPool::iconSet(":/display_hardware_16px.png").pixmap(16, 16));
+    pPreviewHeaderLayout->addWidget(pPreviewIcon);
+    m_pLivePreviewTitle = new QLabel(pPreviewHeader);
+    QFont previewFont = m_pLivePreviewTitle->font();
+    previewFont.setBold(true);
+    m_pLivePreviewTitle->setFont(previewFont);
+    pPreviewHeaderLayout->addWidget(m_pLivePreviewTitle, 1);
+    pPreviewLayout->addWidget(pPreviewHeader);
+    m_pLivePreview = new QIPhonePreview(pPreview);
+    pPreviewLayout->addWidget(m_pLivePreview, 1);
+    pColumns->addWidget(pPreview, 0, Qt::AlignTop);
     pDetailLayout->addWidget(m_pSelectedDetails, 1);
     pScroll->setWidget(pDetails);
     pScroll->viewport()->setAutoFillBackground(false);
@@ -604,6 +686,16 @@ void UIPhoneManager::prepareConnections()
     connect(m_pDisplay, &QComboBox::currentIndexChanged, this, [this]() { updatePreview(); });
     connect(m_pBackend, &UIPhoneBackend::sigBusyChanged, this, [this]() { updateControls(); });
     connect(m_pBackend, &UIPhoneBackend::sigDevicesChanged, this, [this]() { updateDevices(); });
+    connect(m_pBackend, &UIPhoneBackend::sigPreviewReady, this, [this](const QString &strId, const QImage &image)
+    {
+        if (strId == selectedId())
+        {
+            m_pLivePreview->setFrame(image);
+            const UIPhoneDevice device = m_pBackend->device(strId);
+            m_pLivePreview->setStatus(image.isNull() && device.m_fBooted
+                                      ? tr("Screen capture is temporarily unavailable.") : deviceStatus(device));
+        }
+    });
     connect(m_pBackend, &UIPhoneBackend::sigOperationFinished, this, &UIPhoneManager::showResult);
     connect(m_pBackend, &UIPhoneBackend::sigPhoneCreated, this, [this](const QString &strId)
     {
@@ -728,6 +820,8 @@ void UIPhoneManager::retranslateUi()
     m_pMemory->setSuffix(tr(" MB"));
     m_pCreateTitle->setText(tr("Phone configuration"));
     m_pPreviewTitle->setText(tr("Device preview"));
+    m_pLivePreviewTitle->setText(tr("Preview"));
+    m_pLivePreview->setAccessibleName(tr("Selected phone screen preview"));
     m_pPreviewScreen->setText(tr("Android"));
     const QList<UIPhoneProfile> profiles = UIPhoneBackend::profiles();
     for (int i = 0; i < profiles.size(); ++i)
@@ -846,7 +940,19 @@ void UIPhoneManager::updatePhoneDetails()
     m_pSelectedDetails->setVisible(!device.m_strId.isEmpty());
     m_pNoSelection->setVisible(device.m_strId.isEmpty());
     if (device.m_strId.isEmpty())
+    {
+        m_pLivePreview->setFrame(QImage());
+        m_strPreviewId.clear();
         return;
+    }
+    if (m_strPreviewId != strId || (!device.m_fBooted && !device.m_fStarting))
+    {
+        m_pLivePreview->setFrame(QImage());
+        m_pLivePreview->setStatus(device.m_fBooted ? tr("Loading phone screen...") : deviceStatus(device));
+    }
+    m_strPreviewId = strId;
+    if (isVisible() && !device.m_strSerial.isEmpty() && (device.m_fBooted || device.m_fStarting))
+        m_pBackend->requestPreview(strId);
 
     const UIPhoneConfiguration config = m_pBackend->configuration(strId);
     const QString strUnknown = tr("Unavailable");

@@ -33,6 +33,7 @@
 
 /* Qt includes: */
 #include <QElapsedTimer>
+#include <QImage>
 #include <QMap>
 #include <QObject>
 #include <QProcessEnvironment>
@@ -156,6 +157,8 @@ public:
     void sendKey(const QString &strId, int iKey);
     /** Checks whether usable VM acceleration is available. */
     void checkAcceleration();
+    /** Captures the selected, verified emulator's screen without writing a guest file. */
+    void requestPreview(const QString &strId);
 
 signals:
     /** Notifies listeners when foreground controls should be disabled or enabled. */
@@ -166,10 +169,13 @@ signals:
     void sigPhoneCreated(const QString &strId);
     /** Reports completion with plain-text diagnostic output. */
     void sigOperationFinished(bool fSuccess, const QString &strMessage);
+    /** Delivers a bounded screen capture, or an empty image when unavailable. */
+    void sigPreviewReady(const QString &strId, const QImage &image);
 
 private:
     /** Tool completion callback. Output and execution time are bounded. */
     typedef std::function<void (bool, const QString &)> Completion;
+    typedef std::function<void (bool, const QByteArray &, const QString &)> RawCompletion;
     QString toolPath(const QString &strTool) const;
     QString commandLineToolsRoot() const;
     QString avdRoot() const;
@@ -182,6 +188,13 @@ private:
     void complete(bool fSuccess, const QString &strMessage);
     void runTool(const QString &strProgram, const QStringList &arguments, int cMsTimeout,
                  const Completion &completion, const QByteArray &input = QByteArray());
+    void runToolBytes(const QString &strProgram, const QStringList &arguments, int cMsTimeout,
+                     const RawCompletion &completion, const QByteArray &input = QByteArray(),
+                     int cbMaxOutput = 65536, bool fMergeChannels = true);
+    /** Applies startup deadlines even when the ADB service is unavailable. */
+    void expireStartups();
+    /** Launches an emulator after ADB and host acceleration checks. */
+    void launchPhone(const QString &strId, bool fColdBoot, bool fSoftwareGraphics);
     void queryNextDevice(QStringList serials);
     void verifiedCommand(const QString &strId, const QStringList &arguments, int cMsTimeout);
     bool writePhoneConfig(const QString &strId, const UIPhoneOptions &options, QString &strError);

@@ -415,6 +415,7 @@ void UIMachineToolsWidget::prepareWidgets()
         m_pSplitter = new QISplitter;
         if (m_pSplitter)
         {
+            m_pSplitter->setProperty("subtleDivider", true);
             /* Create chooser-pane: */
             m_pPaneChooser = new UIChooser(this, actionPool());
             if (chooser())

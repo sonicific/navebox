@@ -27,9 +27,12 @@
 
 /* Qt includes: */
 #include <QGridLayout>
+#include <QEvent>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QSpinBox>
+#include <QStyle>
+#include <QStyleOptionSpinBox>
 #include <QVBoxLayout>
 
 /* GUI includes: */
@@ -102,6 +105,35 @@ void UIVirtualCPUEditor::sltRetranslateUI()
         m_pLabelVCPUMax->setText(tr("%1 CPUs", "%1 is host cpu count * 2 for now").arg(m_uMaxVCPUCount));
         m_pLabelVCPUMax->setToolTip(tr("Maximum number of virtual CPUs"));
     }
+    updateSpinBoxWidth();
+}
+
+void UIVirtualCPUEditor::changeEvent(QEvent *pEvent)
+{
+    UIEditor::changeEvent(pEvent);
+    if (pEvent->type() == QEvent::FontChange || pEvent->type() == QEvent::StyleChange)
+        updateSpinBoxWidth();
+}
+
+void UIVirtualCPUEditor::updateSpinBoxWidth()
+{
+    if (!m_pSpinBox)
+        return;
+    m_pSpinBox->ensurePolished();
+    QStyleOptionSpinBox option;
+    option.initFrom(m_pSpinBox);
+    option.frame = m_pSpinBox->hasFrame();
+    option.buttonSymbols = m_pSpinBox->buttonSymbols();
+    option.rect = QRect(QPoint(0, 0), m_pSpinBox->sizeHint());
+    const QRect edit = m_pSpinBox->style()->subControlRect(QStyle::CC_SpinBox, &option,
+                                                         QStyle::SC_SpinBoxEditField, m_pSpinBox);
+    /* Stylesheet padding and arrow buttons both consume space. Reserve the actual edit
+     * field plus QLineEdit's two-pixel text margin on either side. Before the wizard
+     * is shown, native styles can underreport the inherited padding and button column,
+     * so keep a minimum allowance for those insets as well. */
+    const int iTextWidth = m_pSpinBox->fontMetrics().horizontalAdvance(QString::number(m_uMaxVCPUCount)) + 4;
+    m_pSpinBox->setMinimumWidth(qMax(iTextWidth + 52,
+                                    option.rect.width() + qMax(0, iTextWidth - edit.width())));
 }
 
 void UIVirtualCPUEditor::sltHandleSliderChange()

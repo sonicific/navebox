@@ -59,6 +59,8 @@ public:
     void setPageTitle(int iIndex, const QString &strTitle);
     void setPageTitleIcon(int iIndex, const QIcon &icon, const QString &strIconToolTip = QString());
     void setCurrentPage(int iIndex);
+    /** Shows section numbers at the leading edge and state arrows at the trailing edge. */
+    void setNumberedHeaders(bool fEnabled);
     virtual QSize minimumSizeHint() const RT_OVERRIDE;
 
 private slots:
@@ -73,6 +75,7 @@ private:
     QMap<int, UIToolBoxPage*> m_pages;
     int m_iCurrentPageIndex;
     int m_iPageCount;
+    bool m_fNumberedHeaders; /**< Whether this toolbox uses numbered section headers. */
 };
 
 #endif /* !FEQT_INCLUDED_SRC_widgets_UIToolBox_h */

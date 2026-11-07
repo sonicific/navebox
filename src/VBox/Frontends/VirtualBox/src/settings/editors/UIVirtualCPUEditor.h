@@ -68,6 +68,10 @@ public:
     /** Defines minimum layout @a iIndent. */
     void setMinimumLayoutIndent(int iIndent);
 
+protected:
+    /** Recalculates the input width after a font or style change. */
+    virtual void changeEvent(QEvent *pEvent) RT_OVERRIDE;
+
 private slots:
 
     /** Handles translation event. */
@@ -81,6 +85,8 @@ private:
 
     /** Prepares all. */
     void prepare();
+    /** Reserves readable space for the number and spin buttons. */
+    void updateSpinBoxWidth();
 
     /** @name Options
      * @{ */

@@ -27,7 +27,9 @@
 
 /* Qt includes: */
 #include <QCheckBox>
+#include <QComboBox>
 #include <QLabel>
+#include <QLineEdit>
 #include <QVBoxLayout>
 
 /* GUI includes: */

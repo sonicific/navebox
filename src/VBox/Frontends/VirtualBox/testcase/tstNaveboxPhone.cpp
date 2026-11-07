@@ -28,6 +28,7 @@
 /* Qt includes: */
 #include <QAction>
 #include <QApplication>
+#include <QBuffer>
 #include <QComboBox>
 #include <QDialog>
 #include <QDir>
@@ -66,6 +67,10 @@
 
 /* Other includes: */
 #include <cstdio>
+#ifdef RT_OS_WINDOWS
+# include <fcntl.h>
+# include <io.h>
+#endif
 
 /* GUI includes: */
 #include "UIAppearance.h"
@@ -109,6 +114,9 @@ static void tstControl(const QString &strRoot, const QString &strKey, const QJso
 /** Writes stdout from a mock process. */
 static void tstOutput(const QByteArray &data)
 {
+#ifdef RT_OS_WINDOWS
+    _setmode(_fileno(stdout), _O_BINARY);
+#endif
     QFile file;
     if (file.open(stdout, QIODevice::WriteOnly))
         file.write(data);
@@ -177,7 +185,7 @@ static int tstFakeTool(const QString &strTool)
     {
         QByteArray data("List of devices attached\nphysical-phone\tdevice\nemulator-5556\tdevice\n");
         for (auto it = running.constBegin(); it != running.constEnd(); ++it)
-            data += it.value().toString().toUtf8() + "\tdevice\n";
+            data += it.value().toString().toUtf8() + (control.value("offline").toBool() ? "\toffline\n" : "\tdevice\n");
         tstOutput(data);
         return 0;
     }
@@ -194,6 +202,17 @@ static int tstFakeTool(const QString &strTool)
     if (arguments.mid(2) == (QStringList() << "shell" << "getprop" << "sys.boot_completed"))
     {
         tstOutput(control.value("booted").toBool() ? "1\n" : "\n");
+        return 0;
+    }
+    if (arguments.mid(2) == (QStringList() << "exec-out" << "screencap" << "-p"))
+    {
+        QImage image(24, 40, QImage::Format_RGB32);
+        image.fill(QColor(31, 62, 93));
+        QByteArray png;
+        QBuffer buffer(&png);
+        buffer.open(QIODevice::WriteOnly);
+        image.save(&buffer, "PNG");
+        tstOutput(control.value("badPreview").toBool() ? QByteArray("invalid image") : png);
         return 0;
     }
     if (arguments.value(2) == "install" && control.value("installFails").toBool())
@@ -376,6 +395,39 @@ static void tstBackend(const QString &strRoot, const QString &strSdk, const QStr
     backend.refresh();
     RTTESTI_CHECK(tstWait(backend));
     RTTESTI_CHECK(backend.devices().first().m_fBooted);
+    RTTestISub("Verified binary preview and offline emulator enumeration");
+    QImage preview;
+    QObject::connect(&backend, &UIPhoneBackend::sigPreviewReady, &backend,
+        [&preview, &strId](const QString &strPreviewId, const QImage &image)
+    {
+        RTTESTI_CHECK(strPreviewId == strId);
+        preview = image;
+    });
+    backend.requestPreview(strId);
+    RTTESTI_CHECK(tstWait(backend));
+    RTTESTI_CHECK(preview.size() == QSize(24, 40));
+    const QByteArray beforePreview = tstRead(strRoot + "/calls.jsonl");
+    tstControl(strRoot, "wrongIdentity", true);
+    backend.requestPreview(strId);
+    RTTESTI_CHECK(tstWait(backend));
+    RTTESTI_CHECK(preview.isNull());
+    RTTESTI_CHECK(!tstRead(strRoot + "/calls.jsonl").mid(beforePreview.size()).contains("screencap"));
+    tstControl(strRoot, "wrongIdentity", false);
+    tstControl(strRoot, "badPreview", true);
+    backend.requestPreview(strId);
+    RTTESTI_CHECK(tstWait(backend));
+    RTTESTI_CHECK(preview.isNull());
+    tstControl(strRoot, "badPreview", false);
+    tstControl(strRoot, "offline", true);
+    tstControl(strRoot, "booted", false);
+    backend.refresh();
+    RTTESTI_CHECK(tstWait(backend));
+    RTTESTI_CHECK(backend.devices().first().m_strSerial == "emulator-5554");
+    RTTESTI_CHECK(!backend.devices().first().m_fBooted);
+    tstControl(strRoot, "offline", false);
+    tstControl(strRoot, "booted", true);
+    backend.refresh();
+    RTTESTI_CHECK(tstWait(backend));
     tstControl(strRoot, "delay", 200);
     backend.refresh();
     RTTESTI_CHECK(backend.isRefreshing());
@@ -421,6 +473,31 @@ static void tstBackend(const QString &strRoot, const QString &strSdk, const QStr
     RTTESTI_CHECK(tstWait(backend));
     RTTESTI_CHECK(backend.devices().first().m_strSerial.isEmpty());
     RTTESTI_CHECK(!backend.devices().first().m_fBooted);
+
+    RTTestISub("Graphics recovery and explicit default-renderer retry");
+    RTTESTI_CHECK(tstWrite(backend.dataRoot() + '/' + strId + ".log", "Software OpenGL failed\n"));
+    const qsizetype cbBeforeRecovery = tstRead(strRoot + "/calls.jsonl").size();
+    backend.startPhone(strId);
+    RTTESTI_CHECK(tstWait(backend));
+    RTTESTI_CHECK(fSuccess && tstWaitStarted(strRoot));
+    const QByteArray recovery = tstRead(strRoot + "/calls.jsonl").mid(cbBeforeRecovery);
+    RTTESTI_CHECK(recovery.contains("\"-gpu\",\"software\""));
+    RTTESTI_CHECK(recovery.contains("\"-feature\",\"-Vulkan\""));
+    backend.refresh();
+    RTTESTI_CHECK(tstWait(backend));
+    backend.stopPhone(strId);
+    RTTESTI_CHECK(tstWait(backend) && fSuccess);
+    const qsizetype cbBeforeRetry = tstRead(strRoot + "/calls.jsonl").size();
+    backend.startPhone(strId, true);
+    RTTESTI_CHECK(tstWait(backend));
+    RTTESTI_CHECK(fSuccess && tstWaitStarted(strRoot));
+    const QByteArray retry = tstRead(strRoot + "/calls.jsonl").mid(cbBeforeRetry);
+    RTTESTI_CHECK(retry.contains("\"-gpu\",\"auto\",\"-no-snapshot-load\""));
+    RTTESTI_CHECK(!retry.contains("-no-snapshot-save"));
+    backend.refresh();
+    RTTESTI_CHECK(tstWait(backend));
+    backend.stopPhone(strId);
+    RTTESTI_CHECK(tstWait(backend) && fSuccess);
 
     RTTestISub("Failures, output limits and catalog containment");
     tstControl(strRoot, "adbFails", true);

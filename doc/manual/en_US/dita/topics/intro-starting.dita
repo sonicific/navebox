@@ -75,12 +75,19 @@
         profile and display at creation. Phones with the same image can share
         the Android build fingerprint. After creation, the new phone is selected in the list.
         Each phone is listed with its icon, name and status. Select a phone on
-        the left to view its configuration on the right. Click <b>Start</b> in
+        the left to view its configuration and a <b>Preview</b> of its screen on the right.
+        The preview refreshes while the Phones page is visible and the emulator is connected.
+        Click <b>Start</b> in
         the toolbar to launch the selected stopped phone. The emulator opens in its own window. When its status is
         <b>Ready</b>, use <b>Install APK</b> or the navigation actions under <b>More</b>.
         <b>More</b>, then <b>Cold Boot</b>, skips loading a snapshot without deleting phone data.
         If GPU Auto fails, <b>Cold Boot with Software Graphics</b> uses a
-        software renderer for the session on supported SDK versions.
+        software renderer with Vulkan and Quick Boot snapshots disabled on supported SDK versions.
+        Normal <b>Start</b> reuses software graphics after that selection, or after a prior
+        startup log reports a graphics failure without completing boot. Choose <b>Cold Boot</b>
+        to retry the default renderer. Navebox starts ADB before launching the emulator and
+        changes <b>Booting</b> to <b>Needs attention</b> if Android has not finished after five
+        minutes, including when ADB cannot be queried. Use <b>Open Log</b> to investigate.
         <b>Stop</b> shuts down the selected emulator.</p>
       <p>Phone data is stored in a separate Phones directory under the
         application's local data directory. Android Studio's device catalog is

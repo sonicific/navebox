@@ -7,7 +7,14 @@
     <ul>
       <li>
         <p>In <ph conkeyref="vbox-conkeyref-phrases/vbox-mgr"/> window, click <uicontrol>Home</uicontrol>, then click <uicontrol>New</uicontrol> and follow the workflow.</p>
-        <p>If you don't see the <uicontrol>New Virtual Machine</uicontrol> workflow, change the experience level to <uicontrol>Basic</uicontrol>. See <xref href="ui-experience-level.dita"/>. In <uicontrol>Expert</uicontrol> mode you see all the options on one page.</p>
+        <p>The <uicontrol>New Virtual Machine</uicontrol> window groups options in numbered, expandable sections on one page.
+          The arrow at the end of each section heading indicates whether it is expanded or collapsed.
+          Open <uicontrol>Name and Operating System</uicontrol> to select the installation media, then open
+          <uicontrol>Unattended Install</uicontrol>, <uicontrol>Hardware</uicontrol>, or <uicontrol>Hard Disk</uicontrol>
+          as needed. <uicontrol>Presets</uicontrol>, <uicontrol>Network</uicontrol>, <uicontrol>AntiOS</uicontrol>,
+          <uicontrol>Windows</uicontrol>, <uicontrol>Fingerprints</uicontrol>, and
+          <uicontrol>Virtual Graphics</uicontrol> are available for supported unattended Windows 10 and Windows 11
+          installation. See <xref href="create-vm-unattended-install.dita"/>.</p>
         <p>The exact settings available depend on the architecture of the host platform.</p>
       </li>
     </ul>

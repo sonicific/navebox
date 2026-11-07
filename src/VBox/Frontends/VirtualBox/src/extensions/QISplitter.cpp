@@ -33,6 +33,7 @@
 
 /* GUI includes: */
 #include "QISplitter.h"
+#include "UIAppearance.h"
 
 
 /** QSplitterHandle subclass representing flat line. */
@@ -69,7 +70,9 @@ void QIFlatSplitterHandle::paintEvent(QPaintEvent *pEvent)
 
     /* Choose color: */
     const bool fActive = window() && window()->isActiveWindow();
-    QColor clr = QApplication::palette().color(fActive ? QPalette::Active : QPalette::Inactive, QPalette::Window).darker(130);
+    const QColor clr = parentWidget()->property("subtleDivider").toBool()
+                     ? UIAppearance::PaneColors(palette()).border
+                     : QApplication::palette().color(fActive ? QPalette::Active : QPalette::Inactive, QPalette::Window).darker(130);
 
     /* Paint flat rect: */
     painter.fillRect(rect(), clr);

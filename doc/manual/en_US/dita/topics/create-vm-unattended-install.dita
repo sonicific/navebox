@@ -3,21 +3,81 @@
 <topic xml:lang="en-us" id="tk_create-vm-unattended-install">
   <title>Configure Unattended Installation of Guest OS</title>
   <body>
-    <p>If you chose Unattended Installation, <ph conkeyref="vbox-conkeyref-phrases/product-name"/> you must supply certain configuration options to be used in the installation.</p>
+    <p>Open <uicontrol>Unattended Install</uicontrol> in the New Virtual Machine window to review the settings for unattended installation.</p>
     <p>See also <xref href="unattended-guest-install-example.dita#unattended-guest-install-example"/> for details of how to configure unattended installation from the command line.</p>
     <ol id="ol_ox5_xtw_4bc">
-      <li>Enter the <uicontrol>User Name</uicontrol> and <uicontrol>Password</uicontrol> for a default user on the guest OS. On Windows, this will be an administrator. On Linux, the <cmdname>root</cmdname> user will also be created with the same password.</li>
       <li>
-        <p>For Windows guests, enter the <uicontrol>Product Key</uicontrol> supplied with Windows.</p>
+        <p>For supported Windows 10 and Windows 11 media, the installer creates a local administrator named
+          <userinput>vboxuser</userinput> with a unique generated password by default. The default Windows
+          computer name uses up to 15 characters derived from the VM name, and the optional product key is blank.
+          Select <uicontrol>Show account and installation details</uicontrol> to change the account, password,
+          host name, domain name, or product key.</p>
+        <p>After the VM is created with a generated password, the <uicontrol>Windows sign-in</uicontrol>
+          dialog shows the account name and masks the password. Use the eye button to reveal and save it
+          before closing the dialog.</p>
       </li>
       <li>
-        <p>Enter the <uicontrol>Host Name</uicontrol> for the VM. By default, this is the same as the VM name.</p>
+        <p>For other guest operating systems, enter the <uicontrol>User Name</uicontrol> and
+          <uicontrol>Password</uicontrol> for the initial account and review <uicontrol>Host Name</uicontrol>
+          and <uicontrol>Domain Name</uicontrol>. On Linux, the <cmdname>root</cmdname> user will also be
+          created with the same password. Enter a product key if the selected Windows edition requires one.</p>
       </li>
-      <li>
-        <p>Enter the <uicontrol>Domain Name</uicontrol> for the VM.</p>
-      </li>
-      <li>Select <uicontrol>Install in Background</uicontrol> if you want to create the VM without a GUI.</li>
+      <li>Select <uicontrol>Install in Background</uicontrol> to start the VM without a GUI. For supported
+        Windows 10 and Windows 11 media, this option is under <uicontrol>Show account and installation details</uicontrol>.</li>
       <li>Unattended Guest Additions installation is available for some guests. Select <uicontrol>Install Guest Additions</uicontrol> if you would like <ph conkeyref="vbox-conkeyref-phrases/product-name"/> to install the Guest Additions after the OS. Specify the ISO to use, usually the default file that is part of the VirtualBox installation on the host machine.</li>
     </ol>
+    <p>For a supported Windows 10 or Windows 11 ISO, the following sections are available during unattended
+      installation. Leave optional fields blank or at their default values to keep the standard configuration.</p>
+    <ul>
+      <li>
+        <p>In <uicontrol>Presets</uicontrol>, choose Windows defaults, Quiet workstation, Media workstation,
+          or Network compatibility lab, then click <uicontrol>Apply selected preset</uicontrol>.
+          The controls reflect the applied values and can be edited afterwards. Applying a preset resets
+          networking, regional, power, and virtual device controls while preserving SMBIOS fields and the custom script.</p>
+      </li>
+      <li>
+        <p>In <uicontrol>Network</uicontrol>, set a MAC address for virtual network adapter 1 when creating the VM.
+          Enter a unicast address as 12 hexadecimal digits or as six octets separated by colons or hyphens.
+          Use a unique address on the network. An empty field keeps the generated address.</p>
+        <p>Choose NAT or a host bridge interface, select the virtual NIC hardware model, and optionally
+          enable a second adapter with NAT. Each MAC field includes an action to generate a locally administered address.</p>
+        <p>Enter one or two IPv4 or IPv6 addresses, separated by a comma, to set custom DNS servers.
+          You can also enter a connection-specific DNS suffix. Windows applies these settings to
+          virtual network adapter 1 at first sign-in.</p>
+        <p>Enter a <uicontrol>System HTTP proxy</uicontrol> as a host and port,
+          for example <userinput>proxy.example.com:8080</userinput>. At first sign-in, Windows configures the
+          proxy for apps and services that use its WinINet or WinHTTP settings.</p>
+        <p>Select a time zone. Optional guest firewall rules block IPv6 traffic or outbound UDP port 443
+          used by QUIC. NetBIOS can be disabled on adapter 1. Choose IPv4 DNS when blocking IPv6.</p>
+      </li>
+      <li>
+        <p>In <uicontrol>AntiOS</uicontrol>, configure Windows advertising, tailored experiences,
+          background apps, peer-to-peer update downloads, notification before update downloads,
+          power plan, and hibernation. Windows policy support depends on the installed edition.</p>
+        <p>For additional OS configuration, select a UTF-8 PowerShell file of at most 32 KiB.
+          The script runs inside the guest as the Windows setup administrator at first sign-in.
+          The compressed command must fit the Windows command-line limit. Setup results are logged in
+          <filepath>C:\vboxpostinstall.log</filepath>. Review custom script syntax before using it.</p>
+      </li>
+      <li>
+        <p>In <uicontrol>Fingerprints</uicontrol>, set SMBIOS system, motherboard, and BIOS values exposed
+          to the guest firmware. Generate unique serial numbers and a system UUID, or leave fields blank
+          for firmware defaults. These values are applied before the VM starts. See <xref href="changedmi.dita"/>.</p>
+        <p>Canvas and WebGL output is produced by the guest graphics driver, fonts, and applications.</p>
+      </li>
+      <li>
+        <p>In <uicontrol>Windows</uicontrol>, select a <uicontrol>Regional format</uicontrol> to set the initial Windows user's date, time, number,
+          and currency formats at first sign-in.</p>
+        <p>After choosing a regional format, you can select <uicontrol>Also apply to system locale for legacy apps</uicontrol>
+          to set the locale for non-Unicode apps at first sign-in, with the change taking effect after a restart.</p>
+      </li>
+      <li>
+        <p>In <uicontrol>Virtual Graphics</uicontrol>, use <uicontrol>Monitor count</uicontrol> to set the number
+          of virtual displays before the first boot, or keep the recommended value. Keep the recommended setting
+          for <uicontrol>3D acceleration</uicontrol> or explicitly enable or disable it when available.
+          You can also choose the virtual GPU and audio controller models presented to the guest.
+          Install Guest Additions to use accelerated graphics in Windows.</p>
+      </li>
+    </ul>
   </body>
 </topic>

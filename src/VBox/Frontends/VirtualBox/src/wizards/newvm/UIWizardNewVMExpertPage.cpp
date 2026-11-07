@@ -28,8 +28,15 @@
 /* Qt includes: */
 #include <QButtonGroup>
 #include <QCheckBox>
+#include <QDialogButtonBox>
 #include <QDir>
+#include <QFormLayout>
+#include <QLabel>
 #include <QRadioButton>
+#include <QRandomGenerator>
+#include <QRegularExpression>
+#include <QScrollArea>
+#include <QSignalBlocker>
 #include <QVBoxLayout>
 
 /* GUI includes: */
@@ -43,14 +50,43 @@
 #include "UINameAndSystemEditor.h"
 #include "UINotificationMessage.h"
 #include "UIToolBox.h"
+#include "UIUserNamePasswordEditor.h"
 #include "UIWizardNewVM.h"
 #include "UIWizardDiskEditors.h"
 #include "UIWizardNewVMEditors.h"
+#include "UIWindowsGuestOptions.h"
 #include "UIWizardNewVMExpertPage.h"
 #include "UIWizardNewVMNameOSTypePage.h"
 
 /* COM includes: */
 #include "CSystemProperties.h"
+
+/** Derives an ASCII Windows computer name from the VM's display name. */
+static QString uiWizardNewVMWindowsComputerName(QString strName)
+{
+    static const QRegularExpression separators(QStringLiteral("[^A-Za-z0-9-]+"));
+    static const QRegularExpression edges(QStringLiteral("\\A-+|-+\\z"));
+    static const QRegularExpression digits(QStringLiteral("\\A[0-9]+\\z"));
+    strName.replace(separators, QStringLiteral("-"));
+    strName.remove(edges);
+    if (strName.isEmpty())
+        return QStringLiteral("navebox-vm");
+    if (digits.match(strName).hasMatch())
+        strName.prepend(QStringLiteral("vm-"));
+    strName = strName.left(15).remove(edges);
+    if (digits.match(strName).hasMatch() || strName.size() < 2)
+        strName = QStringLiteral("vm-") + strName.left(12).remove(edges);
+    return strName;
+}
+
+/** Generates a unique local account password using the host's system RNG. */
+static QString uiWizardNewVMWindowsPassword()
+{
+    quint32 auRandom[4];
+    QRandomGenerator::system()->fillRange(auRandom);
+    const QByteArray random = QByteArray::fromRawData(reinterpret_cast<const char*>(auRandom), sizeof(auRandom));
+    return QStringLiteral("Nv1!") + QString::fromLatin1(random.toHex());
+}
 
 QUuid getWithFileOpenDialog(const QString &strOSTypeID,
                             const QString &strMachineFolder,
@@ -70,7 +106,7 @@ QUuid getWithFileOpenDialog(const QString &strOSTypeID,
     return uMediumId;
 }
 
-UIWizardNewVMExpertPage::UIWizardNewVMExpertPage(UIActionPool *pActionPool)
+UIWizardNewVMExpertPage::UIWizardNewVMExpertPage(UIActionPool *pActionPool, UIWindowsGuestOptions *pWindowsGuestOptions)
     : m_pToolBox(0)
     , m_pDiskFormatVariantGroupBox(0)
     , m_pDiskVariantWidget(0)
@@ -81,6 +117,9 @@ UIWizardNewVMExpertPage::UIWizardNewVMExpertPage(UIActionPool *pActionPool)
     , m_pNameAndSystemLayout(0)
     , m_pHardwareWidgetContainer(0)
     , m_pAdditionalOptionsContainer(0)
+    , m_pShowWindowsSetupDetails(0)
+    , m_pWindowsSetupHint(0)
+    , m_pWindowsGuestOptions(pWindowsGuestOptions)
     , m_pGAInstallationISOContainer(0)
     , m_pDiskSourceButtonGroup(0)
     , m_pDiskEmpty(0)
@@ -88,6 +127,7 @@ UIWizardNewVMExpertPage::UIWizardNewVMExpertPage(UIActionPool *pActionPool)
     , m_pDiskExisting(0)
     , m_pDiskSelector(0)
     , m_pDiskSelectionButton(0)
+    , m_fUnattendedFieldsInitialized(false)
     , m_fRecommendedNoDisk(false)
     , m_uMediumSizeMin(_4M)
     , m_uMediumSizeMax(gpGlobalSession->virtualBox().GetSystemProperties().GetInfoVDSize())
@@ -97,17 +137,30 @@ UIWizardNewVMExpertPage::UIWizardNewVMExpertPage(UIActionPool *pActionPool)
     QVBoxLayout *pMainLayout = new QVBoxLayout(this);
     {
         m_pToolBox = new UIToolBox;
+        m_pToolBox->setNumberedHeaders(true);
         m_pToolBox->insertPage(ExpertToolboxItems_NameAndOSType, createNameOSTypeWidgets(), "");
         m_pToolBox->insertPage(ExpertToolboxItems_Unattended, createUnattendedWidgets(), "");
         m_pHardwareWidgetContainer = new UINewVMHardwareContainer(this);
         m_pToolBox->insertPage(ExpertToolboxItems_Hardware, m_pHardwareWidgetContainer, "");
         m_pToolBox->insertPage(ExpertToolboxItems_Disk, createDiskWidgets(), "");
+        m_pToolBox->insertPage(ExpertToolboxItems_Presets, m_pWindowsGuestOptions->presetSettings(), "");
+        m_pToolBox->insertPage(ExpertToolboxItems_Network, m_pWindowsGuestOptions->networkSettings(), "");
+        m_pToolBox->insertPage(ExpertToolboxItems_AntiOS, m_pWindowsGuestOptions->antiOSSettings(), "");
+        m_pToolBox->insertPage(ExpertToolboxItems_Windows, m_pWindowsGuestOptions->regionalSettings(), "");
+        m_pToolBox->insertPage(ExpertToolboxItems_Fingerprints, m_pWindowsGuestOptions->fingerprintSettings(), "");
+        m_pToolBox->insertPage(ExpertToolboxItems_Graphics, m_pWindowsGuestOptions->graphicsSettings(), "");
         m_pToolBox->setCurrentPage(ExpertToolboxItems_NameAndOSType);
-        pMainLayout->addWidget(m_pToolBox);
-        pMainLayout->addStretch();
+        QScrollArea *pScrollArea = new QScrollArea(this);
+        pScrollArea->setFrameShape(QFrame::NoFrame);
+        pScrollArea->setWidgetResizable(true);
+        pScrollArea->setMinimumSize(660, 520);
+        pScrollArea->setWidget(m_pToolBox);
+        pMainLayout->addWidget(pScrollArea);
     }
 
     createConnections();
+    connect(m_pWindowsGuestOptions, &UIWindowsGuestOptions::sigValidityChanged,
+            this, &UINativeWizardPage::completeChanged);
 
     /* Register classes: */
     qRegisterMetaType<CMedium>();
@@ -139,8 +192,7 @@ void UIWizardNewVMExpertPage::sltNameChanged(const QString &strNewName)
     UIWizardNewVMNameOSTypeCommon::composeMachineFilePath(m_pNameAndSystemEditor, wizardWindow<UIWizardNewVM>());
     if (!m_userModifiedParameters.contains("MediumPath"))
         updateVirtualMediumPathFromMachinePathName();
-    if (!m_userModifiedParameters.contains("HostnameDomainName"))
-        updateHostnameDomainNameFromMachineName();
+    updateWindowsSetup();
     emit completeChanged();
 }
 
@@ -253,11 +305,20 @@ void UIWizardNewVMExpertPage::sltRetranslateUI()
 
     if (m_pToolBox)
     {
-        m_pToolBox->setPageTitle(ExpertToolboxItems_NameAndOSType, QString(UIWizardNewVM::tr("Virtual machine name and &operating system")));
-        m_pToolBox->setPageTitle(ExpertToolboxItems_Unattended, UIWizardNewVM::tr("Set up &unattended guest OS installation"));
-        m_pToolBox->setPageTitle(ExpertToolboxItems_Disk, UIWizardNewVM::tr("Specify virtual hard dis&k"));
-        m_pToolBox->setPageTitle(ExpertToolboxItems_Hardware, UIWizardNewVM::tr("Specify virtual h&ardware"));
+        m_pToolBox->setPageTitle(ExpertToolboxItems_NameAndOSType, UIWizardNewVM::tr("&Name and Operating System"));
+        m_pToolBox->setPageTitle(ExpertToolboxItems_Unattended, UIWizardNewVM::tr("&Unattended Install"));
+        m_pToolBox->setPageTitle(ExpertToolboxItems_Hardware, UIWizardNewVM::tr("&Hardware"));
+        m_pToolBox->setPageTitle(ExpertToolboxItems_Disk, UIWizardNewVM::tr("Hard &Disk"));
+        m_pToolBox->setPageTitle(ExpertToolboxItems_Network, UIWizardNewVM::tr("N&etwork"));
+        m_pToolBox->setPageTitle(ExpertToolboxItems_Presets, UIWizardNewVM::tr("&Presets"));
+        m_pToolBox->setPageTitle(ExpertToolboxItems_AntiOS, UIWizardNewVM::tr("&AntiOS"));
+        m_pToolBox->setPageTitle(ExpertToolboxItems_Fingerprints, UIWizardNewVM::tr("&Fingerprints"));
+        m_pToolBox->setPageTitle(ExpertToolboxItems_Windows, UIWizardNewVM::tr("&Windows"));
+        m_pToolBox->setPageTitle(ExpertToolboxItems_Graphics, UIWizardNewVM::tr("Virtual &Graphics"));
     }
+    m_pShowWindowsSetupDetails->setText(UIWizardNewVM::tr("Show account and installation &details"));
+    m_pUserNamePasswordGroupBox->setTitle(UIWizardNewVM::tr("User Name and Password"));
+    updateWindowsSetup();
 
     if (m_pDiskEmpty)
         m_pDiskEmpty->setText(UIWizardNewVM::tr("C&reate Virtual Machine Without a Virtual Hard Disk"));
@@ -464,12 +525,13 @@ void UIWizardNewVMExpertPage::initializePage()
     /* Initialize user/password if they are not modified by the user: */
     if (m_pUserNamePasswordGroupBox)
     {
+        m_strInitialPassword = pWizard->password();
         m_pUserNamePasswordGroupBox->blockSignals(true);
         m_pUserNamePasswordGroupBox->setUserName(pWizard->userName());
-        m_pUserNamePasswordGroupBox->setPassword(pWizard->password());
+        m_pUserNamePasswordGroupBox->setPassword(m_strInitialPassword);
         m_pUserNamePasswordGroupBox->blockSignals(false);
     }
-    updateHostnameDomainNameFromMachineName();
+    m_fUnattendedFieldsInitialized = true;
 
     if (m_pGAInstallationISOContainer)
     {
@@ -522,21 +584,26 @@ QWidget *UIWizardNewVMExpertPage::createUnattendedWidgets()
     QWidget *pContainerWidget = new QWidget;
     QGridLayout *pLayout = new QGridLayout(pContainerWidget);
     pLayout->setContentsMargins(0, 0, 0, 0);
-    int iRow = 0;
+    m_pWindowsSetupHint = new QLabel(pContainerWidget);
+    m_pWindowsSetupHint->setWordWrap(true);
+    m_pWindowsSetupHint->setTextFormat(Qt::PlainText);
+    pLayout->addWidget(m_pWindowsSetupHint, 0, 0, 1, 4);
+    m_pShowWindowsSetupDetails = new QCheckBox(pContainerWidget);
+    pLayout->addWidget(m_pShowWindowsSetupDetails, 1, 0, 1, 4);
+    connect(m_pShowWindowsSetupDetails, &QCheckBox::toggled, this, &UIWizardNewVMExpertPage::updateWindowsSetup);
+
     m_pUserNamePasswordGroupBox = new UIUserNamePasswordGroupBox;
     AssertReturn(m_pUserNamePasswordGroupBox, 0);
-    pLayout->addWidget(m_pUserNamePasswordGroupBox, iRow, 0, 1, 2);
+    pLayout->addWidget(m_pUserNamePasswordGroupBox, 2, 0, 1, 2);
 
     m_pAdditionalOptionsContainer = new UIAdditionalUnattendedOptions;
     AssertReturn(m_pAdditionalOptionsContainer, 0);
-    pLayout->addWidget(m_pAdditionalOptionsContainer, iRow, 2, 1, 2);
-
-    ++iRow;
+    pLayout->addWidget(m_pAdditionalOptionsContainer, 2, 2, 1, 2);
 
     /* Guest additions installation: */
     m_pGAInstallationISOContainer = new UIGAInstallationGroupBox;
     AssertReturn(m_pGAInstallationISOContainer, 0);
-    pLayout->addWidget(m_pGAInstallationISOContainer, iRow, 0, 1, 4);
+    pLayout->addWidget(m_pGAInstallationISOContainer, 3, 0, 1, 4);
 
     return pContainerWidget;
 }
@@ -604,11 +671,31 @@ bool UIWizardNewVMExpertPage::isComplete() const
     bool fIsComplete = true;
     m_pToolBox->setPageTitleIcon(ExpertToolboxItems_NameAndOSType, QIcon());
     m_pToolBox->setPageTitleIcon(ExpertToolboxItems_Unattended, QIcon());
+    m_pToolBox->setPageTitleIcon(ExpertToolboxItems_Network, QIcon());
+    m_pToolBox->setPageTitleIcon(ExpertToolboxItems_AntiOS, QIcon());
+    m_pToolBox->setPageTitleIcon(ExpertToolboxItems_Fingerprints, QIcon());
+    m_pToolBox->setPageTitleIcon(ExpertToolboxItems_Graphics, QIcon());
     m_pToolBox->setPageTitleIcon(ExpertToolboxItems_Disk, QIcon());
     m_pToolBox->setPageTitleIcon(ExpertToolboxItems_Hardware, QIcon());
 
     UIWizardNewVM *pWizard = wizardWindow<UIWizardNewVM>();
     AssertReturn(pWizard, false);
+
+    QWidget *pInvalidPanel = 0;
+    const QString strWindowsError = pWizard->isWindowsGuestOptionsAvailable()
+                                  ? m_pWindowsGuestOptions->validationError(&pInvalidPanel) : QString();
+    if (!strWindowsError.isEmpty())
+    {
+        int iSection = ExpertToolboxItems_Network;
+        if (pInvalidPanel == m_pWindowsGuestOptions->antiOSSettings())
+            iSection = ExpertToolboxItems_AntiOS;
+        if (pInvalidPanel == m_pWindowsGuestOptions->fingerprintSettings())
+            iSection = ExpertToolboxItems_Fingerprints;
+        if (pInvalidPanel == m_pWindowsGuestOptions->graphicsSettings())
+            iSection = ExpertToolboxItems_Graphics;
+        m_pToolBox->setPageTitleIcon(iSection, UIIconPool::iconSet(":/status_error_16px.png"), strWindowsError);
+        fIsComplete = false;
+    }
 
     /* Check unattended install related stuff: */
     if (isUnattendedEnabled())
@@ -649,15 +736,12 @@ bool UIWizardNewVMExpertPage::isComplete() const
                                              UIWizardNewVM::tr("Invalid host name or domain name"));
                 fIsComplete = false;
             }
-            if (pWizard->isProductKeyRequired())
+            if (isProductKeyWidgetEnabled() && !m_pAdditionalOptionsContainer->isProductKeyValid(pWizard->isProductKeyRequired()))
             {
-                if (!m_pAdditionalOptionsContainer->isProductKeyValid(pWizard->isProductKeyRequired()))
-                {
-                    m_pToolBox->setPageTitleIcon(ExpertToolboxItems_Unattended,
-                                                 UIIconPool::iconSet(":/status_error_16px.png"),
-                                                 UIWizardNewVM::tr("Invalid product key"));
-                    fIsComplete = false;
-                }
+                m_pToolBox->setPageTitleIcon(ExpertToolboxItems_Unattended,
+                                             UIIconPool::iconSet(":/status_error_16px.png"),
+                                             UIWizardNewVM::tr("Invalid product key"));
+                fIsComplete = false;
             }
         }
     }
@@ -745,7 +829,36 @@ bool UIWizardNewVMExpertPage::validatePage()
             return fResult;
     }
 
-    return pWizard->createVM();
+    if (!pWizard->createVM())
+        return false;
+    showGeneratedWindowsCredentials();
+    return true;
+}
+
+void UIWizardNewVMExpertPage::showGeneratedWindowsCredentials()
+{
+    const UIWizardNewVM *pWizard = wizardWindow<UIWizardNewVM>();
+    if (!pWizard->isWindowsGuestOptionsAvailable() || m_strGeneratedWindowsPassword.isEmpty()
+        || pWizard->password() != m_strGeneratedWindowsPassword)
+        return;
+
+    QDialog dialog(pWizard->window());
+    dialog.setWindowTitle(UIWizardNewVM::tr("Windows sign-in"));
+    QFormLayout *pLayout = new QFormLayout(&dialog);
+    QLabel *pHelp = new QLabel(UIWizardNewVM::tr("Use the eye button to reveal and save the generated password for this VM."), &dialog);
+    pHelp->setWordWrap(true);
+    pLayout->addRow(pHelp);
+    QLineEdit *pUserName = new QLineEdit(pWizard->userName(), &dialog);
+    pUserName->setReadOnly(true);
+    pLayout->addRow(UIWizardNewVM::tr("User name"), pUserName);
+    UIPasswordLineEdit *pPassword = new UIPasswordLineEdit(&dialog);
+    pPassword->setReadOnly(true);
+    pPassword->setText(m_strGeneratedWindowsPassword);
+    pLayout->addRow(UIWizardNewVM::tr("Generated password"), pPassword);
+    QDialogButtonBox *pButtons = new QDialogButtonBox(QDialogButtonBox::Ok, &dialog);
+    connect(pButtons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    pLayout->addRow(pButtons);
+    dialog.exec();
 }
 
 bool UIWizardNewVMExpertPage::isProductKeyWidgetEnabled() const
@@ -758,6 +871,16 @@ bool UIWizardNewVMExpertPage::isProductKeyWidgetEnabled() const
 
 void UIWizardNewVMExpertPage::disableEnableUnattendedRelatedWidgets()
 {
+    const UIWizardNewVM *pWizard = wizardWindow<UIWizardNewVM>();
+    AssertPtrReturnVoid(pWizard);
+    const bool fWindows = pWizard->isWindowsGuestOptionsAvailable();
+    m_pToolBox->setPageEnabled(ExpertToolboxItems_Network, fWindows);
+    m_pToolBox->setPageEnabled(ExpertToolboxItems_Presets, fWindows);
+    m_pToolBox->setPageEnabled(ExpertToolboxItems_AntiOS, fWindows);
+    m_pToolBox->setPageEnabled(ExpertToolboxItems_Fingerprints, fWindows);
+    m_pToolBox->setPageEnabled(ExpertToolboxItems_Windows, fWindows);
+    m_pToolBox->setPageEnabled(ExpertToolboxItems_Graphics, fWindows);
+    m_pToolBox->setPageEnabled(ExpertToolboxItems_Unattended, isUnattendedEnabled());
     bool fUnattendedEnabled = isUnattendedEnabled();
     if (m_pUserNamePasswordGroupBox)
         m_pUserNamePasswordGroupBox->setEnabled(fUnattendedEnabled);
@@ -770,6 +893,52 @@ void UIWizardNewVMExpertPage::disableEnableUnattendedRelatedWidgets()
     m_pAdditionalOptionsContainer->disableEnableProductKeyWidgets(isProductKeyWidgetEnabled());
     /* Disable OS type related selectors if unattended install is enabled. */
     m_pNameAndSystemEditor->setOSTypeStuffEnabled(!fUnattendedEnabled);
+    updateWindowsSetup();
+}
+
+void UIWizardNewVMExpertPage::updateWindowsSetup()
+{
+    UIWizardNewVM *pWizard = wizardWindow<UIWizardNewVM>();
+    if (!pWizard || !m_fUnattendedFieldsInitialized)
+        return;
+
+    const bool fWindows = pWizard->isWindowsGuestOptionsAvailable();
+    m_pShowWindowsSetupDetails->setVisible(fWindows);
+    m_pWindowsSetupHint->setVisible(fWindows);
+
+    if (!m_userModifiedParameters.contains("HostnameDomainName"))
+        updateHostnameDomainNameFromMachineName();
+    if (!m_userModifiedParameters.contains("Password"))
+    {
+        if (fWindows && m_strGeneratedWindowsPassword.isEmpty())
+            m_strGeneratedWindowsPassword = uiWizardNewVMWindowsPassword();
+        const QString strPassword = fWindows ? m_strGeneratedWindowsPassword : m_strInitialPassword;
+        if (m_pUserNamePasswordGroupBox->password() != strPassword)
+        {
+            const QSignalBlocker blocker(m_pUserNamePasswordGroupBox);
+            m_pUserNamePasswordGroupBox->setPassword(strPassword);
+            pWizard->setPassword(strPassword);
+        }
+    }
+    if (fWindows)
+    {
+        const bool fDetailsValid = m_pUserNamePasswordGroupBox->isComplete(pWizard->guestOSFamilyId())
+                                && m_pAdditionalOptionsContainer->hostDomainNameComplete()
+                                && m_pAdditionalOptionsContainer->isProductKeyValid(pWizard->isProductKeyRequired());
+        if (!fDetailsValid && !m_pShowWindowsSetupDetails->isChecked())
+        {
+            const QSignalBlocker blocker(m_pShowWindowsSetupDetails);
+            m_pShowWindowsSetupDetails->setChecked(true);
+        }
+        QString strHint = UIWizardNewVM::tr("Windows will use local account %1 and computer name %2. Product key is optional.")
+                          .arg(m_pUserNamePasswordGroupBox->userName(), m_pAdditionalOptionsContainer->hostname());
+        if (!m_strGeneratedWindowsPassword.isEmpty() && m_pUserNamePasswordGroupBox->password() == m_strGeneratedWindowsPassword)
+            strHint += QStringLiteral(" ") + UIWizardNewVM::tr("You can reveal the generated password after creating the VM.");
+        m_pWindowsSetupHint->setText(strHint);
+    }
+    const bool fShowDetails = !fWindows || m_pShowWindowsSetupDetails->isChecked();
+    m_pUserNamePasswordGroupBox->setVisible(fShowDetails);
+    m_pAdditionalOptionsContainer->setVisible(fShowDetails);
 }
 
 void UIWizardNewVMExpertPage::sltUnattendedCheckBoxChecked(bool fEnable)
@@ -918,6 +1087,7 @@ void UIWizardNewVMExpertPage::sltPasswordChanged(const QString &strPassword)
     AssertReturnVoid(wizardWindow<UIWizardNewVM>());
     wizardWindow<UIWizardNewVM>()->setPassword(strPassword);
     m_userModifiedParameters << "Password";
+    updateWindowsSetup();
     emit completeChanged();
 }
 
@@ -926,6 +1096,7 @@ void UIWizardNewVMExpertPage::sltUserNameChanged(const QString &strUserName)
     AssertReturnVoid(wizardWindow<UIWizardNewVM>());
     wizardWindow<UIWizardNewVM>()->setUserName(strUserName);
     m_userModifiedParameters << "UserName";
+    updateWindowsSetup();
     emit completeChanged();
 }
 
@@ -938,6 +1109,7 @@ void UIWizardNewVMExpertPage::sltHostnameDomainNameChanged(const QString &strHos
     {
         wizardWindow<UIWizardNewVM>()->setHostnameDomainName(strHostnameDomainName);
         m_userModifiedParameters << "HostnameDomainName";
+        updateWindowsSetup();
     }
 }
 
@@ -963,6 +1135,8 @@ void UIWizardNewVMExpertPage::sltSelectedEditionChanged(ulong uEditionIndex)
     pWizard->setSelectedWindowImageIndex(uEditionIndex);
     /* Update the OS type since IUnattended updates the detected OS type after edition (image index) changes: */
     UIWizardNewVMNameOSTypeCommon::guessOSTypeDetectedOSTypeString(m_pNameAndSystemEditor, pWizard->detectedOSTypeId());
+    disableEnableUnattendedRelatedWidgets();
+    emit completeChanged();
 }
 
 void UIWizardNewVMExpertPage::updateVirtualMediumPathFromMachinePathName()
@@ -1052,14 +1226,19 @@ void UIWizardNewVMExpertPage::updateHostnameDomainNameFromMachineName()
     UIWizardNewVM *pWizard = wizardWindow<UIWizardNewVM>();
     AssertReturnVoid(pWizard);
 
-    m_pAdditionalOptionsContainer->blockSignals(true);
-    m_pAdditionalOptionsContainer->setHostname(pWizard->machineBaseName());
-    m_pAdditionalOptionsContainer->setDomainName("myguest.virtualbox.org");
+    const QString strHostname = pWizard->isWindowsGuestOptionsAvailable()
+                              ? uiWizardNewVMWindowsComputerName(pWizard->machineBaseName())
+                              : pWizard->machineBaseName();
+    const QString strDomain = QStringLiteral("myguest.virtualbox.org");
+    if (m_pAdditionalOptionsContainer->hostname() == strHostname && m_pAdditionalOptionsContainer->domainName() == strDomain)
+        return;
+
+    const QSignalBlocker blocker(m_pAdditionalOptionsContainer);
+    m_pAdditionalOptionsContainer->setHostname(strHostname);
+    m_pAdditionalOptionsContainer->setDomainName(strDomain);
     /* Initialize unattended hostname here since we cannot get the default value from CUnattended this early (unlike username etc): */
     if (m_pAdditionalOptionsContainer->hostDomainNameComplete())
         pWizard->setHostnameDomainName(m_pAdditionalOptionsContainer->hostnameDomainName());
-
-    m_pAdditionalOptionsContainer->blockSignals(false);
 }
 
 bool UIWizardNewVMExpertPage::isUnattendedEnabled() const

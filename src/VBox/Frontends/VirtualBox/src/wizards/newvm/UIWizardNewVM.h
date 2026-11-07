@@ -43,6 +43,7 @@
 /* Forward declarations: */
 class UIActionPool;
 class CStorageController;
+class UIWindowsGuestOptions;
 
 enum SelectedDiskSource
 {
@@ -67,6 +68,10 @@ public:
     bool isUnattendedEnabled() const;
     bool isUnattendedInstallSupported() const;
     bool isGuestOSTypeWindows() const;
+    /** Returns whether the detected Windows ISO can apply guest customization. */
+    bool isWindowsGuestOptionsAvailable() const;
+    /** Returns the selected Windows guest options for the summary page. */
+    const UIWindowsGuestOptions *windowsGuestOptions() const { return m_pWindowsGuestOptions; }
     bool isProductKeyRequired() const;
 
     bool createVM();
@@ -183,7 +188,8 @@ private slots:
 private:
 
     QString getNextControllerName(KStorageBus type);
-    void setUnattendedPageVisible(bool fVisible);
+    /** Sets the primary adapter MAC and prepares unattended Windows setup before VM registration. */
+    bool configureWindowsInstall(bool fCustomizeWindows);
     void deleteVirtualDisk();
     bool checkUnattendedInstallError(const CUnattended &comUnattended) const;
     LONG portNumberForDevice(CStorageController &comController);
@@ -226,7 +232,10 @@ private:
 
        int m_iCPUCount;
        int m_iMemorySize;
-       int m_iUnattendedInstallPageIndex;
+       /** Holds the settings editor owned by the active wizard page. */
+       UIWindowsGuestOptions *m_pWindowsGuestOptions;
+       /** Holds whether this wizard changed the unattended Windows settings. */
+       bool m_fWindowsInstallCustomized;
 
        qulonglong m_uMediumVariant;
        CMediumFormat m_comMediumFormat;

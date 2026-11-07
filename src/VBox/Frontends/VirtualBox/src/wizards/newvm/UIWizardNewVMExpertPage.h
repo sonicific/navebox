@@ -42,6 +42,7 @@ class QButtonGroup;
 class QCheckBox;
 class QGridLayout;
 class QGroupBox;
+class QLabel;
 class QRadioButton;
 class QIToolButton;
 class UIActionPool;
@@ -55,6 +56,7 @@ class UINameAndSystemEditor;
 class UINewVMHardwareContainer;
 class UIToolBox;
 class UIUserNamePasswordGroupBox;
+class UIWindowsGuestOptions;
 
 /** Expert page of the New Virtual Machine wizard. */
 class UIWizardNewVMExpertPage : public UINativeWizardPage
@@ -63,7 +65,7 @@ class UIWizardNewVMExpertPage : public UINativeWizardPage
 
 public:
 
-    UIWizardNewVMExpertPage(UIActionPool *pActionPool);
+    UIWizardNewVMExpertPage(UIActionPool *pActionPool, UIWindowsGuestOptions *pWindowsGuestOptions);
     void setISOFilePath(const QString &strISOFilePath);
 
 private slots:
@@ -103,7 +105,13 @@ private:
         ExpertToolboxItems_NameAndOSType,
         ExpertToolboxItems_Unattended,
         ExpertToolboxItems_Hardware,
-        ExpertToolboxItems_Disk
+        ExpertToolboxItems_Disk,
+        ExpertToolboxItems_Presets,
+        ExpertToolboxItems_Network,
+        ExpertToolboxItems_AntiOS,
+        ExpertToolboxItems_Windows,
+        ExpertToolboxItems_Fingerprints,
+        ExpertToolboxItems_Graphics
     };
 
     /** Prepare stuff. */
@@ -122,6 +130,10 @@ private:
 
     bool isProductKeyWidgetEnabled() const;
     void disableEnableUnattendedRelatedWidgets();
+    /** Refreshes the optional Windows account editor and generated defaults. */
+    void updateWindowsSetup();
+    /** Gives the user a way to keep the generated password before closing the wizard. */
+    void showGeneratedWindowsCredentials();
     void markWidgets() const;
     QWidget *createUnattendedWidgets();
     QWidget *createNewDiskWidgets();
@@ -147,6 +159,10 @@ private:
         QGridLayout *m_pNameAndSystemLayout;
         UINewVMHardwareContainer *m_pHardwareWidgetContainer;
         UIAdditionalUnattendedOptions *m_pAdditionalOptionsContainer;
+        QCheckBox *m_pShowWindowsSetupDetails; /**< Shows the optional Windows account and installation fields. */
+        QLabel *m_pWindowsSetupHint; /**< Describes automatic account and installation defaults. */
+        /** Holds the shared editor in the Windows customization section. */
+        UIWindowsGuestOptions *m_pWindowsGuestOptions;
         UIGAInstallationGroupBox *m_pGAInstallationISOContainer;
         UIUserNamePasswordGroupBox *m_pUserNamePasswordGroupBox;
         QButtonGroup *m_pDiskSourceButtonGroup;
@@ -156,6 +172,9 @@ private:
         UIMediaComboBox *m_pDiskSelector;
         QIToolButton *m_pDiskSelectionButton;
         QSet<QString> m_userModifiedParameters;
+        QString m_strInitialPassword; /**< Holds the original password for other guests. */
+        QString m_strGeneratedWindowsPassword; /**< Holds the generated password across changes and retries. */
+        bool m_fUnattendedFieldsInitialized; /**< Guards defaults while an initial ISO is being loaded. */
         bool m_fRecommendedNoDisk;
         qulonglong m_uMediumSizeMin;
         qulonglong m_uMediumSizeMax;

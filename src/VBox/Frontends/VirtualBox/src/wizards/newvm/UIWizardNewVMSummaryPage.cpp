@@ -40,6 +40,8 @@
 #include "UITranslator.h"
 #include "UIWizardDiskEditors.h"
 #include "UIWizardNewVM.h"
+#include "UIWizardNewVMEditors.h"
+#include "UIWindowsGuestOptions.h"
 #include "UIWizardNewVMSummaryPage.h"
 
 
@@ -294,6 +296,34 @@ void UIWizardNewVMSummaryPage::populateData()
                 new UIWizardNewVMSummaryItem(pItemUnattended, UIWizardNewVM::tr("Guest Additions ISO Image"),
                                              pWizard->guestAdditionsISOPath());
         }
+    }
+
+    if (pWizard->isWindowsGuestOptionsAvailable())
+    {
+        const UIWindowsGuestOptions *pOptions = pWizard->windowsGuestOptions();
+        UIWizardNewVMSummaryItem *pItemWindows = new UIWizardNewVMSummaryItem(m_pTree, UIWizardNewVM::tr("Customize Windows"));
+        const QString strMac = pOptions->macAddress();
+        const QStringList servers = pOptions->dnsServers();
+        const QString strSuffix = pOptions->dnsSuffix();
+        const QString strProxy = pOptions->proxyEndpoint();
+        const QString strZone = pOptions->timeZone();
+        const QString strFormat = pOptions->regionalFormat();
+        if (!strMac.isEmpty())
+            new UIWizardNewVMSummaryItem(pItemWindows, UIWizardNewVM::tr("Adapter 1 MAC address"), strMac);
+        if (!servers.isEmpty())
+            new UIWizardNewVMSummaryItem(pItemWindows, UIWizardNewVM::tr("DNS servers"), servers.join(QStringLiteral(", ")));
+        if (!strSuffix.isEmpty())
+            new UIWizardNewVMSummaryItem(pItemWindows, UIWizardNewVM::tr("DNS suffix"), strSuffix);
+        new UIWizardNewVMSummaryItem(pItemWindows, UIWizardNewVM::tr("System HTTP proxy"),
+                                     strProxy.isEmpty() ? UIWizardNewVM::tr("Installer default") : strProxy);
+        new UIWizardNewVMSummaryItem(pItemWindows, UIWizardNewVM::tr("Time zone"),
+                                     strZone.isEmpty() ? UIWizardNewVM::tr("Installer default") : strZone);
+        if (!strFormat.isEmpty())
+            new UIWizardNewVMSummaryItem(pItemWindows, UIWizardNewVM::tr("Regional format"), strFormat);
+        const Qt::CheckState enmAcceleration = pOptions->acceleration3D();
+        new UIWizardNewVMSummaryItem(pItemWindows, UIWizardNewVM::tr("3D acceleration"),
+                                     enmAcceleration == Qt::PartiallyChecked ? QVariant(UIWizardNewVM::tr("Recommended"))
+                                                                            : QVariant(enmAcceleration == Qt::Checked));
     }
 
     /* Create Hardware item: */

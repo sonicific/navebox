@@ -94,6 +94,7 @@ public:
     void setExpanded(bool fExpanded);
     int index() const;
     void setIndex(int iIndex);
+    void setNumberedHeader(bool fEnabled);
     int totalHeight() const;
     int titleHeight() const;
     QSize pageWidgetSize() const;
@@ -120,6 +121,7 @@ private:
     QWidget     *m_pTitleContainerWidget;
     QLabel      *m_pTitleLabel;
     QLabel      *m_pIconLabel;
+    QLabel      *m_pNumberLabel;
     QCheckBox   *m_pEnableCheckBox;
 
     QWidget     *m_pWidget;
@@ -128,6 +130,7 @@ private:
     QIcon        m_expandCollapseIcon;
     UIToolPageButton *m_pTitleButton;
     QString      m_strTitle;
+    bool         m_fNumberedHeader;
     friend class UIToolBox;
 };
 
@@ -181,11 +184,13 @@ UIToolBoxPage::UIToolBoxPage(bool fEnableCheckBoxEnabled /* = false */, QWidget 
     , m_pTitleContainerWidget(0)
     , m_pTitleLabel(0)
     , m_pIconLabel(0)
+    , m_pNumberLabel(0)
     , m_pEnableCheckBox(0)
     , m_pWidget(0)
     , m_iIndex(0)
     , m_fExpandCollapseIconVisible(true)
     , m_pTitleButton(0)
+    , m_fNumberedHeader(false)
 {
     prepare(fEnableCheckBoxEnabled);
 }
@@ -213,6 +218,17 @@ void UIToolBoxPage::prepare(bool fEnableCheckBoxEnabled)
                                      .4f * qApp->style()->pixelMetric(QStyle::PM_LayoutTopMargin),
                                      qApp->style()->pixelMetric(QStyle::PM_LayoutRightMargin),
                                      .4f * qApp->style()->pixelMetric(QStyle::PM_LayoutBottomMargin));
+
+    m_pNumberLabel = new QLabel(m_pTitleContainerWidget);
+    m_pNumberLabel->setObjectName(QStringLiteral("wizardSectionNumber"));
+    m_pNumberLabel->setAlignment(Qt::AlignCenter);
+    QFont numberFont = m_pNumberLabel->font();
+    numberFont.setBold(true);
+    m_pNumberLabel->setFont(numberFont);
+    const int iNumberSize = m_pNumberLabel->fontMetrics().height() + 8;
+    m_pNumberLabel->setFixedSize(iNumberSize, iNumberSize);
+    m_pNumberLabel->hide();
+    pTitleLayout->addWidget(m_pNumberLabel);
 
     m_pTitleButton = new UIToolPageButton;
     pTitleLayout->addWidget(m_pTitleButton);
@@ -272,6 +288,7 @@ void UIToolBoxPage::setExpanded(bool fVisible)
         m_pWidget->setVisible(fVisible);
     m_fExpanded = fVisible;
     setExpandCollapseIcon();
+    sltRetranslateUI();
 }
 
 int UIToolBoxPage::index() const
@@ -282,6 +299,20 @@ int UIToolBoxPage::index() const
 void UIToolBoxPage::setIndex(int iIndex)
 {
     m_iIndex = iIndex;
+    m_pNumberLabel->setText(QString::number(iIndex + 1));
+}
+
+void UIToolBoxPage::setNumberedHeader(bool fEnabled)
+{
+    m_fNumberedHeader = fEnabled;
+    m_pNumberLabel->setVisible(fEnabled);
+    QHBoxLayout *pLayout = static_cast<QHBoxLayout*>(m_pTitleContainerWidget->layout());
+    pLayout->removeWidget(m_pTitleButton);
+    if (fEnabled)
+        pLayout->addWidget(m_pTitleButton);
+    else
+        pLayout->insertWidget(1, m_pTitleButton);
+    setExpandCollapseIcon();
 }
 
 int UIToolBoxPage::totalHeight() const
@@ -344,6 +375,24 @@ void UIToolBoxPage::setExpandCollapseIcon()
     }
     const int iMetric = QApplication::style()->pixelMetric(QStyle::PM_SmallIconSize);
     const qreal fDevicePixelRatio = window() && window()->windowHandle() ? window()->windowHandle()->devicePixelRatio() : 1;
+    if (m_fNumberedHeader)
+    {
+        QPixmap arrow(QSize(iMetric, iMetric) * fDevicePixelRatio);
+        arrow.setDevicePixelRatio(fDevicePixelRatio);
+        arrow.fill(Qt::transparent);
+        QPainter painter(&arrow);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.scale(iMetric / 16.0, iMetric / 16.0);
+        painter.setPen(QPen(palette().color(QPalette::WindowText), 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        QPolygonF points;
+        if (m_fExpanded)
+            points << QPointF(4, 6) << QPointF(8, 10) << QPointF(12, 6);
+        else
+            points << QPointF(10, 4) << QPointF(6, 8) << QPointF(10, 12);
+        painter.drawPolyline(points);
+        m_pTitleButton->setPixmap(arrow);
+        return;
+    }
     QPixmap basePixmap = m_expandCollapseIcon.pixmap(QSize(iMetric, iMetric), fDevicePixelRatio);
     if (!m_fExpanded)
         m_pTitleButton->setPixmap(basePixmap);
@@ -360,7 +409,9 @@ void UIToolBoxPage::setExpandCollapseIcon()
 void UIToolBoxPage::sltRetranslateUI()
 {
     if (m_pTitleButton)
-        m_pTitleButton->setToolTip(UIToolBox::tr("Expands the page \"%1\"").arg(m_strTitle.remove('&')));
+        m_pTitleButton->setToolTip((m_fExpanded ? UIToolBox::tr("Collapses the page \"%1\"")
+                                              : UIToolBox::tr("Expands the page \"%1\""))
+                                  .arg(QString(m_strTitle).remove('&')));
 }
 
 
@@ -372,6 +423,7 @@ UIToolBox::UIToolBox(QWidget *pParent /*  = 0 */)
     : QFrame(pParent)
     , m_iCurrentPageIndex(-1)
     , m_iPageCount(0)
+    , m_fNumberedHeaders(false)
 {
     prepare();
 }
@@ -390,6 +442,7 @@ bool UIToolBox::insertPage(int iIndex, QWidget *pWidget, const QString &strTitle
 
     pNewPage->setWidget(pWidget);
     pNewPage->setIndex(iIndex);
+    pNewPage->setNumberedHeader(m_fNumberedHeaders);
     pNewPage->setTitle(strTitle);
 
     const QPalette pal = QApplication::palette();
@@ -460,6 +513,13 @@ void UIToolBox::setCurrentPage(int iIndex)
         pPage->setExpanded(false);
 
     iterator.value()->setExpanded(true);
+}
+
+void UIToolBox::setNumberedHeaders(bool fEnabled)
+{
+    m_fNumberedHeaders = fEnabled;
+    for (UIToolBoxPage *pPage : m_pages)
+        pPage->setNumberedHeader(fEnabled);
 }
 
 void UIToolBox::prepare()

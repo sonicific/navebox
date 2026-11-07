@@ -37,8 +37,11 @@
 
 /* Forward declarations: */
 class QCheckBox;
+class QComboBox;
 class QHBoxLayout;
 class QLabel;
+class QLineEdit;
+class QSpinBox;
 class QILineEdit;
 class UIBaseMemoryEditor;
 class UIFilePathSelector;

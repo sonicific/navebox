@@ -696,7 +696,7 @@ QWidget *UIToolPane::createToolCard(QWidget *pTool, UIToolType enmType)
     pCard->setObjectName(QStringLiteral("managerToolCard"));
     pCard->setProperty("ToolType", QVariant::fromValue(enmType));
     QVBoxLayout *pLayout = new QVBoxLayout(pCard);
-    pLayout->setContentsMargins(20, 10, 20, 20);
+    pLayout->setContentsMargins(10, 10, 10, 10);
     pLayout->setSpacing(8);
 
     QWidget *pHeader = new QWidget(pCard);

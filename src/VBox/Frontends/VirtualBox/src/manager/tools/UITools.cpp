@@ -136,7 +136,7 @@ void UITools::prepareNavigation()
     QWidget *pBrandHeader = new QWidget(this);
     pBrandHeader->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     QHBoxLayout *pBrand = new QHBoxLayout(pBrandHeader);
-    pBrand->setContentsMargins(8, 3, 8, 12);
+    pBrand->setContentsMargins(8, 7, 8, 12);
     pBrand->setSpacing(6);
     m_pBrandIcon = new QLabel(pBrandHeader);
     m_pBrandIcon->setFixedSize(24, 24);
