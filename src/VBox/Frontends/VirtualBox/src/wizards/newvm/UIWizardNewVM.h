@@ -188,6 +188,8 @@ private slots:
 private:
 
     QString getNextControllerName(KStorageBus type);
+    /** Prefers a newly created BIOS hard disk after the first installation stage. */
+    bool configureBootOrder();
     /** Sets the primary adapter MAC and prepares unattended Windows setup before VM registration. */
     bool configureWindowsInstall(bool fCustomizeWindows);
     void deleteVirtualDisk();

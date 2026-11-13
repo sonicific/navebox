@@ -230,6 +230,12 @@ bool UIWizardNewVM::createVM()
     /* Set recommended firmware type: */
     comFirmwareSettings.SetFirmwareType(m_fEFIEnabled ? KFirmwareType_EFI : KFirmwareType_BIOS);
 
+    if (!configureBootOrder())
+    {
+        cleanWizard();
+        return false;
+    }
+
     if (fCustomizeWindows && m_pWindowsGuestOptions->audioController() >= 0)
     {
         CAudioAdapter comAudio = m_machine.GetAudioSettings().GetAdapter();
@@ -288,6 +294,26 @@ bool UIWizardNewVM::createVM()
         if (!checkUnattendedInstallError(m_comUnattended))
         {
             cleanWizard();
+            return false;
+        }
+    }
+    return true;
+}
+
+bool UIWizardNewVM::configureBootOrder()
+{
+    if (m_enmDiskSource != SelectedDiskSource_New || m_virtualDisk.isNull() || m_fEFIEnabled)
+        return true;
+
+    /* A new disk falls through to the installation DVD until it is bootable.
+     * Prefer it afterwards so an attached ISO cannot restart the installer. */
+    const KDeviceType aBootOrder[] = { KDeviceType_HardDisk, KDeviceType_DVD, KDeviceType_Floppy, KDeviceType_Null };
+    for (ULONG i = 0; i < RT_ELEMENTS(aBootOrder); ++i)
+    {
+        m_machine.SetBootOrder(i + 1, aBootOrder[i]);
+        if (!m_machine.isOk())
+        {
+            UINotificationMessage::cannotChangeMachineParameter(m_machine);
             return false;
         }
     }

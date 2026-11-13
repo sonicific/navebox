@@ -322,6 +322,15 @@ after process/host interruption. Check disk integrity and host/guest isolation.
 Use disposable fixtures and known data; never use customer VMs as crash-test
 fixtures. Record the exact coverage and any remaining exclusions.
 
+For the new-VM BIOS boot order, create a VM through the wizard with a new
+disk and a Windows installation ISO, with unattended installation disabled.
+Check the saved order is Hard Disk, Optical, Floppy, None. On the first start,
+the blank disk must fall through to the ISO. Install onto the blank disk and
+leave the ISO attached across the first restart and a later cold boot; both
+must boot the hard disk and continue Windows setup or start Windows. Also
+check unattended installation, EFI, existing-disk and no-disk creation paths.
+Use copies when checking an existing installation that returns to the ISO.
+
 Qualify Android Phones separately using the [phone validation matrix](navebox-phones.md#validation-and-release-gate).
 Test the installed package with an unmodified supported Android SDK, including
 two-device isolation, supported APK installation and snapshots. If fleet usage

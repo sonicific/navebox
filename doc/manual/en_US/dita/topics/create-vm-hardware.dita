@@ -16,7 +16,16 @@
       <li>
         <p>For <uicontrol>Processors</uicontrol>, select the number of virtual processors to assign to the VM. Do not assign more than half of the total processor threads from the host machine.</p>
       </li>
-      <li><p>Choose the <uicontrol>Disk Size</uicontrol> for a new, dynamically allocated, virtual hard disk image to be created in the VM folder.</p> For other options when allocating virtual storage, see <xref href="storage.dita"/>.</li>
+      <li><p>Choose the <uicontrol>Disk Size</uicontrol> for a new, dynamically allocated, virtual hard disk image to be created in the VM folder.</p> For other options when allocating virtual storage, see <xref href="storage.dita"/>.
+        <p>For BIOS VMs with a new hard disk, the hard disk is tried before the DVD.
+          The empty disk falls back to the installation ISO on the first start.
+          Once the installer makes the disk bootable, restarts continue from the
+          hard disk even while the ISO remains attached.</p>
+        <p>For an existing BIOS VM that returns to the installer after a restart,
+          open <uicontrol>Settings</uicontrol>, <uicontrol>System</uicontrol>,
+          <uicontrol>Motherboard</uicontrol> and move <uicontrol>Hard Disk</uicontrol>
+          before <uicontrol>Optical</uicontrol> in <uicontrol>Boot Order</uicontrol>.</p>
+      </li>
       <li>
         <p>Select <uicontrol>Use EFI</uicontrol> to boot the guest OS using Extended Firmware Interface (EFI).</p>
       </li>

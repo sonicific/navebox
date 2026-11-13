@@ -80,6 +80,11 @@ Rules for adding a changelog entry to make them look more uniform:
     <itemizedlist>
 
       <listitem>
+        <para>Navebox GUI: Fixed manual OS installations restarting from the
+          ISO after reboot by preferring the new hard disk in BIOS VMs</para>
+      </listitem>
+
+      <listitem>
         <para>Navebox GUI: Grouped new VM settings in numbered expandable sections, fixed
           clipping in the CPU count field, and
           added automatic account, password, and computer name defaults for
