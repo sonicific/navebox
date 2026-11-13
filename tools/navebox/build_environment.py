@@ -43,6 +43,8 @@ def load_settings(root, filename):
     for key in paths:
         value = Path(os.path.expandvars(data[key])).expanduser()
         data[key] = (value if value.is_absolute() else root / value).resolve()
+    value = Path(os.path.expandvars(data.get('debug_local_config', 'LocalConfig.kmk'))).expanduser()
+    data['debug_local_config'] = (value if value.is_absolute() else root / value).resolve()
     revision = data['svn_revision']
     if isinstance(revision, bool) or not isinstance(revision, int) or revision < 0:
         raise ValueError('svn_revision must be a nonnegative integer; use 0 only for an unversioned test build.')
@@ -51,11 +53,11 @@ def load_settings(root, filename):
     return data
 
 
-def required_files(root, data):
+def required_files(root, data, with_packaging=True):
     """Return the actual compiler, SDK and packaging entry points we use."""
     sdk = data['windows_sdk_root']
     version = data['windows_sdk_version']
-    return {
+    files = {
         'LocalConfig': data['local_config'],
         'kBuild': root / 'kBuild/kBuild/bin/win.amd64/kmk.exe',
         'MSVC x64': data['msvc_root'] / 'bin/Hostx64/x64/cl.exe',
@@ -65,14 +67,18 @@ def required_files(root, data):
         'SignTool': sdk / f'bin/{version}/x64/signtool.exe',
         'Qt deployment': data['qt_root'] / 'bin/windeployqt.exe',
         'Qt Windows plugin': data['qt_root'] / 'plugins/platforms/qwindows.dll',
-        'WiX 4': data['wix_root'] / 'tools/net472/x86/wix.exe',
-        'WiX Util extension': data['wix_root'] / 'wixext4/WixToolset.Util.wixext.dll',
-        'WiX UI extension': data['wix_root'] / 'wixext4/WixToolset.Ui.wixext.dll',
         'NASM': data['nasm_root'] / 'nasm.exe',
         'YASM': data['yasm_root'] / 'yasm.exe',
         'XSLT': data['xml_tools_root'] / 'xsltproc.exe',
         'XML lint': data['xml_tools_root'] / 'xmllint.exe',
     }
+    if with_packaging:
+        files.update({
+            'WiX 4': data['wix_root'] / 'tools/net472/x86/wix.exe',
+            'WiX Util extension': data['wix_root'] / 'wixext4/WixToolset.Util.wixext.dll',
+            'WiX UI extension': data['wix_root'] / 'wixext4/WixToolset.Ui.wixext.dll',
+        })
+    return files
 
 
 def make_path(path):
@@ -111,23 +117,30 @@ def environment(root, data, work):
     return env
 
 
-def build_arguments(root, data, jobs):
-    """Keep release compilation and packaging on the same local configuration."""
+def build_arguments(root, data, jobs, build_type='release', with_packaging=True):
+    """Keep each build type in its own output tree and local configuration."""
+    if build_type not in ('debug', 'release'):
+        raise ValueError('Build type must be debug or release.')
     sdk = make_path(data['windows_sdk_root'])
     vc = make_path(data['msvc_root'])
     qt = make_path(data['qt_root'])
-    return [str(root / 'kBuild/kBuild/bin/win.amd64/kmk.exe'), f'-j{jobs}',
-            'KBUILD_TYPE=release', 'KBUILD_TARGET=win', 'KBUILD_TARGET_ARCH=amd64',
-            'PATH_OUT_BASE=' + make_path(root / 'out'),
-            'PATH_OUT=' + make_path(root / 'out/win.amd64/release'),
-            'LOCALCFG=' + data['local_config'].as_posix(), f'VBOX_SVN_REV={data["svn_revision"]}',
-            'VBOX_VCC_TOOL_STEM=VCC143', 'PATH_TOOL_VCC143=' + vc,
-            'PATH_TOOL_VCC143AMD64=' + vc, 'PATH_TOOL_VCC143X86=' + vc,
-            'PATH_SDK_WINSDK10=' + sdk, 'SDK_WINSDK10_VERSION=' + data['windows_sdk_version'],
-            'VBOX_PATH_QT=' + qt, 'PATH_SDK_QT6=' + qt, 'PATH_TOOL_QT6=' + qt,
-            'VBOX_PATH_WIX=' + make_path(data['wix_root']),
-            'PATH_TOOL_NASM=' + make_path(data['nasm_root']),
-            'PATH_TOOL_YASM=' + make_path(data['yasm_root']),
-            'VBOX_BLD_PYTHON=' + make_path(Path(sys.executable)),
-            'VBOX_XSLTPROC=' + make_path(data['xml_tools_root'] / 'xsltproc.exe'),
-            'VBOX_XMLLINT=' + make_path(data['xml_tools_root'] / 'xmllint.exe')]
+    local_config = data['debug_local_config'] if build_type == 'debug' else data['local_config']
+    arguments = [
+        str(root / 'kBuild/kBuild/bin/win.amd64/kmk.exe'), f'-j{jobs}',
+        'KBUILD_TYPE=' + build_type, 'KBUILD_TARGET=win', 'KBUILD_TARGET_ARCH=amd64',
+        'PATH_OUT_BASE=' + make_path(root / 'out'),
+        'PATH_OUT=' + make_path(root / 'out/win.amd64' / build_type),
+        'LOCALCFG=' + local_config.as_posix(), f'VBOX_SVN_REV={data["svn_revision"]}',
+        'VBOX_VCC_TOOL_STEM=VCC143', 'PATH_TOOL_VCC143=' + vc,
+        'PATH_TOOL_VCC143AMD64=' + vc, 'PATH_TOOL_VCC143X86=' + vc,
+        'PATH_SDK_WINSDK10=' + sdk, 'SDK_WINSDK10_VERSION=' + data['windows_sdk_version'],
+        'VBOX_PATH_QT=' + qt, 'PATH_SDK_QT6=' + qt, 'PATH_TOOL_QT6=' + qt,
+        'PATH_TOOL_NASM=' + make_path(data['nasm_root']),
+        'PATH_TOOL_YASM=' + make_path(data['yasm_root']),
+        'VBOX_BLD_PYTHON=' + make_path(Path(sys.executable)),
+        'VBOX_XSLTPROC=' + make_path(data['xml_tools_root'] / 'xsltproc.exe'),
+        'VBOX_XMLLINT=' + make_path(data['xml_tools_root'] / 'xmllint.exe'),
+    ]
+    if with_packaging:
+        arguments.append('VBOX_PATH_WIX=' + make_path(data['wix_root']))
+    return arguments

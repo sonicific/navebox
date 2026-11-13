@@ -46,12 +46,15 @@
 #include <QUuid>
 #include <QVBoxLayout>
 
-#include "UIFilePathSelector.h"
 #include "UIIconPool.h"
 #include "UITranslationEventListener.h"
 #include "UIWindowsGuestOptions.h"
 #include "UIWindowsGuestProvisioning.h"
-#include "UIWizardNewVM.h"
+#include "UINewVMIdentity.h"
+#include <QCoreApplication>
+#include <QFileDialog>
+#include <QMessageBox>
+#include <QSaveFile>
 #include "KAudioControllerType.h"
 #include "KGraphicsControllerType.h"
 #include "KNetworkAdapterType.h"
@@ -61,6 +64,10 @@
 
 UIWindowsGuestOptions::UIWindowsGuestOptions(ulong uMaxGuestMonitors, QWidget *pParent /* = 0 */)
     : QWidget(pParent)
+    , m_fGuestProvisioningEnabled(false)
+    , m_pCableConnected(new QCheckBox)
+    , m_pNetworkName(new QComboBox)
+    , m_pGuestSettingsHint(new QLabel)
     , m_pPresetGroup(new QWidget(this))
     , m_pPreset(new QComboBox(m_pPresetGroup))
     , m_pPresetHint(new QLabel(m_pPresetGroup))
@@ -73,7 +80,7 @@ UIWindowsGuestOptions::UIWindowsGuestOptions(ulong uMaxGuestMonitors, QWidget *p
     , m_pSecondaryMac(new QLineEdit)
     , m_pGraphicsController(new QComboBox)
     , m_pAudioController(new QComboBox)
-    , m_pCustomScript(new UIFilePathSelector(m_pAntiOSGroup))
+    , m_pCustomScript(new QLineEdit(m_pAntiOSGroup))
     , m_pNetworkGroup(new QWidget(this))
     , m_pProxy(new QLineEdit(m_pNetworkGroup))
     , m_pDnsServers(new QLineEdit(m_pNetworkGroup))
@@ -92,8 +99,18 @@ UIWindowsGuestOptions::UIWindowsGuestOptions(ulong uMaxGuestMonitors, QWidget *p
     pNetworkLayout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     m_pNetworkMode->addItem(QString(), 0);
     m_pNetworkMode->addItem(QString(), 1);
+    m_pNetworkMode->addItem(QString(), 2);
+    m_pNetworkMode->addItem(QString(), 3);
+    m_pNetworkMode->addItem(QString(), 4);
+    m_pNetworkMode->addItem(QString(), 5);
     pNetworkLayout->addRow(new QLabel(m_pNetworkGroup), m_pNetworkMode);
     pNetworkLayout->addRow(new QLabel(m_pNetworkGroup), m_pBridge);
+    m_pNetworkName->setEditable(true);
+    pNetworkLayout->addRow(new QLabel(m_pNetworkGroup), m_pNetworkName);
+    m_pCableConnected->setChecked(true);
+    pNetworkLayout->addRow(QString(), m_pCableConnected);
+    m_pGuestSettingsHint->setWordWrap(true);
+    pNetworkLayout->addRow(m_pGuestSettingsHint);
     m_pAdapterType->addItem(QString(), -1);
     m_pAdapterType->addItem(QStringLiteral("Intel PRO/1000 MT Desktop"), KNetworkAdapterType_I82540EM);
     m_pAdapterType->addItem(QStringLiteral("Intel PRO/1000 T Server"), KNetworkAdapterType_I82543GC);
@@ -110,9 +127,13 @@ UIWindowsGuestOptions::UIWindowsGuestOptions(ulong uMaxGuestMonitors, QWidget *p
     connect(m_pNetworkMode, &QComboBox::currentIndexChanged, this, [this]
     {
         m_pBridge->setEnabled(networkMode() == 1);
+        m_pCableConnected->setEnabled(networkMode() != 5);
+        updateNetworkNames();
         updateValidation();
     });
     m_pBridge->setEnabled(false);
+    updateNetworkNames();
+    connect(m_pNetworkName, &QComboBox::currentTextChanged, this, &UIWindowsGuestOptions::updateValidation);
     connect(m_pBridge, &QComboBox::currentIndexChanged, this, &UIWindowsGuestOptions::updateValidation);
     connect(m_pSecondaryNat, &QCheckBox::toggled, this, [this](bool fEnabled)
     {
@@ -123,12 +144,10 @@ UIWindowsGuestOptions::UIWindowsGuestOptions(ulong uMaxGuestMonitors, QWidget *p
     for (QLineEdit *pMac : { m_pMacAddress, m_pSecondaryMac })
     {
         QAction *pGenerate = pMac->addAction(UIIconPool::iconSet(":/refresh_16px.png"), QLineEdit::TrailingPosition);
-        pGenerate->setToolTip(UIWizardNewVM::tr("Generate a locally administered MAC address"));
+        pGenerate->setToolTip(QCoreApplication::translate("UIWizardNewVM", "Generate a locally administered MAC address"));
         connect(pGenerate, &QAction::triggered, this, [pMac]
         {
-            QByteArray bytes = QUuid::createUuid().toRfc4122().left(6);
-            bytes[0] = static_cast<char>((static_cast<unsigned char>(bytes[0]) & 0xfc) | 2);
-            pMac->setText(QString::fromLatin1(bytes.toHex(':').toUpper()));
+            pMac->setText(UINewVMIdentity::generateMac());
         });
     }
 
@@ -187,6 +206,7 @@ UIWindowsGuestOptions::UIWindowsGuestOptions(ulong uMaxGuestMonitors, QWidget *p
     m_pGraphicsController->addItem(QString(), -1);
     m_pGraphicsController->addItem(QStringLiteral("VBoxSVGA"), KGraphicsControllerType_VBoxSVGA);
     m_pGraphicsController->addItem(QStringLiteral("VBoxVGA (legacy)"), KGraphicsControllerType_VBoxVGA);
+    m_pGraphicsController->addItem(QStringLiteral("VMSVGA"), KGraphicsControllerType_VMSVGA);
     pGraphicsLayout->addRow(new QLabel(m_pGraphicsGroup), m_pGraphicsController);
     m_pAudioController->addItem(QString(), -1);
     m_pAudioController->addItem(QStringLiteral("Intel HD Audio"), KAudioControllerType_HDA);
@@ -196,6 +216,14 @@ UIWindowsGuestOptions::UIWindowsGuestOptions(ulong uMaxGuestMonitors, QWidget *p
     connect(m_pGraphics, &QComboBox::currentIndexChanged, this, &UIWindowsGuestOptions::updateValidation);
 
     prepareAdvancedPanels();
+    regenerateIdentity();
+    setGuestProvisioningEnabled(false);
+    /* Stable names are also used by the profile serializer and regression tests. */
+    m_pNetworkMode->setObjectName(QStringLiteral("attachment"));
+    m_pMacAddress->setObjectName(QStringLiteral("primaryMac"));
+    m_pSecondaryMac->setObjectName(QStringLiteral("secondaryMac"));
+    m_pSecondaryNat->setObjectName(QStringLiteral("secondaryNat"));
+    m_pNetworkName->setObjectName(QStringLiteral("networkName"));
 
     for (QLineEdit *pField : { m_pMacAddress, m_pSecondaryMac, m_pDnsServers, m_pDnsSuffix, m_pProxy })
         connect(pField, &QLineEdit::textChanged, this, &UIWindowsGuestOptions::updateValidation);
@@ -217,13 +245,57 @@ void UIWindowsGuestOptions::prepareAdvancedPanels()
     QFormLayout *pProfiles = new QFormLayout(m_pPresetGroup);
     m_pPresetHint->setWordWrap(true);
     pProfiles->addRow(m_pPresetHint);
-    m_pPreset->addItems(QStringList() << UIWizardNewVM::tr("Windows defaults")
-                                     << UIWizardNewVM::tr("Quiet workstation")
-                                     << UIWizardNewVM::tr("Media workstation")
-                                     << UIWizardNewVM::tr("Network compatibility lab"));
-    pProfiles->addRow(UIWizardNewVM::tr("Configuration profile"), m_pPreset);
-    QPushButton *pApply = new QPushButton(UIWizardNewVM::tr("Apply selected preset"), m_pPresetGroup);
+    m_pPreset->addItems(QStringList() << QCoreApplication::translate("UIWizardNewVM", "Windows defaults")
+                                     << QCoreApplication::translate("UIWizardNewVM", "Quiet workstation")
+                                     << QCoreApplication::translate("UIWizardNewVM", "Media workstation")
+                                     << QCoreApplication::translate("UIWizardNewVM", "Network compatibility lab"));
+    pProfiles->addRow(QCoreApplication::translate("UIWizardNewVM", "Configuration profile"), m_pPreset);
+    QPushButton *pApply = new QPushButton(QCoreApplication::translate("UIWizardNewVM", "Apply selected preset"), m_pPresetGroup);
     pProfiles->addRow(QString(), pApply);
+    QPushButton *pExport = new QPushButton(QCoreApplication::translate("UIWizardNewVM", "Save reusable profile..."));
+    QPushButton *pImport = new QPushButton(QCoreApplication::translate("UIWizardNewVM", "Load profile with new identity..."));
+    pProfiles->addRow(pExport);
+    pProfiles->addRow(pImport);
+    connect(pExport, &QPushButton::clicked, this, [this]
+    {
+        const QByteArray data = exportProfile();
+        UIWindowsGuestOptions probe(m_pMonitorCount->maximum());
+        QStringList bridges;
+        for (int i = 0; i < m_pBridge->count(); ++i)
+            bridges << m_pBridge->itemText(i);
+        probe.setBridgedAdapters(bridges);
+        probe.setNetworkNames(m_hostOnlyNetworks, m_natNetworks);
+        QString strError;
+        if (!probe.importProfile(data, strError))
+        {
+            QMessageBox::warning(this, QCoreApplication::translate("UIWizardNewVM", "Save profile"), strError);
+            return;
+        }
+        const QString strPath = QFileDialog::getSaveFileName(this, QCoreApplication::translate("UIWizardNewVM", "Save profile"),
+                                                            QString(), QStringLiteral("Navebox profile (*.json)"));
+        if (strPath.isEmpty())
+            return;
+        QSaveFile file(strPath);
+        if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit())
+            QMessageBox::warning(this, QCoreApplication::translate("UIWizardNewVM", "Save profile"), file.errorString());
+    });
+    connect(pImport, &QPushButton::clicked, this, [this]
+    {
+        const QString strPath = QFileDialog::getOpenFileName(this, QCoreApplication::translate("UIWizardNewVM", "Load profile"),
+                                                            QString(), QStringLiteral("Navebox profile (*.json)"));
+        if (strPath.isEmpty())
+            return;
+        QFile file(strPath);
+        QString strError;
+        if (!file.open(QIODevice::ReadOnly))
+            strError = file.errorString();
+        else if (file.size() > 65536)
+            strError = QCoreApplication::translate("UIWizardNewVM", "Profiles must be at most 64 KiB.");
+        else
+            importProfile(file.readAll(), strError);
+        if (!strError.isEmpty())
+            QMessageBox::warning(this, QCoreApplication::translate("UIWizardNewVM", "Load profile"), strError);
+    });
     connect(pApply, &QPushButton::clicked, this, &UIWindowsGuestOptions::sltApplyPreset);
 
     QFormLayout *pOS = new QFormLayout(m_pAntiOSGroup);
@@ -242,25 +314,30 @@ void UIWindowsGuestOptions::prepareAdvancedPanels()
     };
     for (const auto &item : aOptions)
     {
-        QCheckBox *pCheck = new QCheckBox(UIWizardNewVM::tr(item.pszLabel));
+        QCheckBox *pCheck = new QCheckBox(QCoreApplication::translate("UIWizardNewVM", item.pszLabel));
         m_options.insert(QString::fromLatin1(item.pszKey), pCheck);
         QFormLayout *pTarget = item.fNetwork ? static_cast<QFormLayout*>(m_pNetworkGroup->layout()) : pOS;
         pTarget->addRow(pCheck);
         connect(pCheck, &QCheckBox::toggled, this, &UIWindowsGuestOptions::updateValidation);
     }
-    QLabel *pScriptHelp = new QLabel(UIWizardNewVM::tr("Optional PowerShell runs inside this Windows guest as the setup "
+    QLabel *pScriptHelp = new QLabel(QCoreApplication::translate("UIWizardNewVM", "Optional PowerShell runs inside this Windows guest as the setup "
                                                       "administrator at first sign-in. Select a UTF-8 .ps1 file."), m_pAntiOSGroup);
     pScriptHelp->setWordWrap(true);
     pOS->addRow(pScriptHelp);
-    m_pCustomScript->setMode(UIFilePathSelector::Mode_File_Open);
-    m_pCustomScript->setPath(QString());
-    m_pCustomScript->setCurrentIndex(UIFilePathSelector::PathId);
-    m_pCustomScript->setFileDialogFilters(QStringLiteral("PowerShell (*.ps1)"));
-    pOS->addRow(UIWizardNewVM::tr("Guest provisioning script"), m_pCustomScript);
-    connect(m_pCustomScript, &UIFilePathSelector::pathChanged, this, &UIWindowsGuestOptions::updateValidation);
+    QAction *pBrowseScript = m_pCustomScript->addAction(UIIconPool::iconSet(":/select_file_16px.png"), QLineEdit::TrailingPosition);
+    pBrowseScript->setToolTip(QCoreApplication::translate("UIWizardNewVM", "Select a UTF-8 PowerShell script"));
+    connect(pBrowseScript, &QAction::triggered, this, [this]
+    {
+        const QString strPath = QFileDialog::getOpenFileName(this, QCoreApplication::translate("UIWizardNewVM", "Guest provisioning script"),
+                                                            m_pCustomScript->text(), QStringLiteral("PowerShell (*.ps1)"));
+        if (!strPath.isEmpty())
+            m_pCustomScript->setText(strPath);
+    });
+    pOS->addRow(QCoreApplication::translate("UIWizardNewVM", "Guest provisioning script"), m_pCustomScript);
+    connect(m_pCustomScript, &QLineEdit::textChanged, this, &UIWindowsGuestOptions::updateValidation);
 
     QFormLayout *pIdentity = new QFormLayout(m_pFingerprintGroup);
-    QLabel *pIdentityHelp = new QLabel(UIWizardNewVM::tr("These SMBIOS values are exposed by the VM firmware to Windows. "
+    QLabel *pIdentityHelp = new QLabel(QCoreApplication::translate("UIWizardNewVM", "These SMBIOS values are exposed by the VM firmware to the guest OS. Unique UUID, serials and MACs are checked against registered VMs before creation. "
                                                         "Canvas and WebGL output depends on the guest graphics driver, fonts and applications."));
     pIdentityHelp->setWordWrap(true);
     pIdentity->addRow(pIdentityHelp);
@@ -270,24 +347,43 @@ void UIWindowsGuestOptions::prepareAdvancedPanels()
         { "DmiSystemVersion", "System version" }, { "DmiSystemSerial", "System serial number" },
         { "DmiSystemUuid", "System UUID" }, { "DmiBoardVendor", "Motherboard manufacturer" },
         { "DmiBoardProduct", "Motherboard model" }, { "DmiBoardSerial", "Motherboard serial number" },
-        { "DmiBIOSVendor", "BIOS manufacturer" }, { "DmiBIOSVersion", "BIOS version" }
+        { "DmiBIOSVendor", "BIOS manufacturer" }, { "DmiBIOSVersion", "BIOS version" },
+        { "DmiSystemSKU", "System SKU" }, { "DmiSystemFamily", "System family" },
+        { "DmiBoardVersion", "Motherboard version" }, { "DmiBoardAssetTag", "Motherboard asset tag" },
+        { "DmiChassisVendor", "Chassis manufacturer" }, { "DmiChassisVersion", "Chassis version" },
+        { "DmiChassisSerial", "Chassis serial number" }, { "DmiChassisAssetTag", "Chassis asset tag" }
     };
     for (const auto &item : aIdentity)
     {
         QLineEdit *pField = new QLineEdit(m_pFingerprintGroup);
         pField->setMaxLength(64);
-        pField->setPlaceholderText(UIWizardNewVM::tr("Firmware default"));
+        pField->setObjectName(QString::fromLatin1(item.pszKey));
+        pField->setPlaceholderText(QCoreApplication::translate("UIWizardNewVM", "Firmware default"));
         m_identity.insert(QString::fromLatin1(item.pszKey), pField);
-        pIdentity->addRow(UIWizardNewVM::tr(item.pszLabel), pField);
+        pIdentity->addRow(QCoreApplication::translate("UIWizardNewVM", item.pszLabel), pField);
         connect(pField, &QLineEdit::textChanged, this, &UIWindowsGuestOptions::updateValidation);
     }
-    QPushButton *pGenerate = new QPushButton(UIWizardNewVM::tr("Generate unique serials and UUID"), m_pFingerprintGroup);
+    QPushButton *pGenerate = new QPushButton(QCoreApplication::translate("UIWizardNewVM", "Generate new serials, UUID and MACs"), m_pFingerprintGroup);
     pIdentity->addRow(QString(), pGenerate);
-    connect(pGenerate, &QPushButton::clicked, this, [this]
+    connect(pGenerate, &QPushButton::clicked, this, &UIWindowsGuestOptions::regenerateIdentity);
+    QPushButton *pDiagnostics = new QPushButton(QCoreApplication::translate("UIWizardNewVM", "Export offline browser diagnostics..."));
+    pIdentity->addRow(pDiagnostics);
+    connect(pDiagnostics, &QPushButton::clicked, this, [this]
     {
-        m_identity.value(QStringLiteral("DmiSystemUuid"))->setText(QUuid::createUuid().toString(QUuid::WithoutBraces));
-        for (const char *pszKey : { "DmiSystemSerial", "DmiBoardSerial" })
-            m_identity.value(QString::fromLatin1(pszKey))->setText(QString::fromLatin1(QUuid::createUuid().toRfc4122().toHex().left(16).toUpper()));
+        const QString strPath = QFileDialog::getSaveFileName(this, QCoreApplication::translate("UIWizardNewVM", "Export browser diagnostics"),
+                                                            QStringLiteral("navebox-browser-diagnostics.html"), QStringLiteral("HTML (*.html)"));
+        if (strPath.isEmpty())
+            return;
+        QFile source(QStringLiteral(":/diagnostics/browser.html"));
+        QSaveFile destination(strPath);
+        if (!source.open(QIODevice::ReadOnly))
+        {
+            QMessageBox::warning(this, QCoreApplication::translate("UIWizardNewVM", "Export browser diagnostics"), source.errorString());
+            return;
+        }
+        const QByteArray data = source.readAll();
+        if (!destination.open(QIODevice::WriteOnly) || destination.write(data) != data.size() || !destination.commit())
+            QMessageBox::warning(this, QCoreApplication::translate("UIWizardNewVM", "Export browser diagnostics"), destination.errorString());
     });
 }
 
@@ -303,8 +399,9 @@ void UIWindowsGuestOptions::sltApplyPreset()
     m_pAudioController->setCurrentIndex(0);
     m_pMonitorCount->setValue(0);
     m_pGraphics->setCurrentIndex(0);
-    for (QLineEdit *pField : { m_pMacAddress, m_pSecondaryMac, m_pDnsServers, m_pDnsSuffix, m_pProxy })
+    for (QLineEdit *pField : { m_pDnsServers, m_pDnsSuffix, m_pProxy })
         pField->clear();
+    m_pCableConnected->setChecked(true);
     m_pTimeZone->setCurrentIndex(0);
     m_pRegionalFormat->setCurrentIndex(0);
     m_pSystemLocale->setChecked(false);
@@ -371,7 +468,7 @@ int UIWindowsGuestOptions::audioController() const
 
 bool UIWindowsGuestOptions::option(const QString &strName) const
 {
-    return m_options.contains(strName) && m_options.value(strName)->isChecked();
+    return m_fGuestProvisioningEnabled && m_options.contains(strName) && m_options.value(strName)->isChecked();
 }
 
 QMap<QString, QString> UIWindowsGuestOptions::identityValues() const
@@ -385,9 +482,9 @@ QMap<QString, QString> UIWindowsGuestOptions::identityValues() const
 
 QString UIWindowsGuestOptions::customScript() const
 {
-    if (m_pCustomScript->path().isEmpty())
+    if (!m_fGuestProvisioningEnabled || m_pCustomScript->text().isEmpty())
         return QString();
-    QFile file(m_pCustomScript->path());
+    QFile file(m_pCustomScript->text());
     if (!file.open(QIODevice::ReadOnly) || file.size() > 32768)
         return QString();
     QStringDecoder decoder(QStringDecoder::Utf8);
@@ -405,12 +502,21 @@ QString UIWindowsGuestOptions::validationError(QWidget **ppPanel /* = 0 */) cons
     if (ppPanel)
         *ppPanel = m_pNetworkGroup;
     if (networkMode() == 1 && bridgedAdapter().isEmpty())
-        return UIWizardNewVM::tr("Select an available host interface for bridged networking.");
+        return QCoreApplication::translate("UIWizardNewVM", "Select an available host interface for bridged networking.");
+    if (networkMode() >= 2 && networkMode() <= 4)
+    {
+        const QString strName = networkName();
+        static const QRegularExpression namePattern(QStringLiteral("\\A[^\\x00-\\x1f\\x7f]{1,128}\\z"));
+        if (!namePattern.match(strName).hasMatch()
+            || (networkMode() == 3 && !m_hostOnlyNetworks.contains(strName))
+            || (networkMode() == 4 && !m_natNetworks.contains(strName)))
+            return QCoreApplication::translate("UIWizardNewVM", "Select an available host-only or NAT Network, or enter an internal network name.");
+    }
     if (graphicsController() == KGraphicsControllerType_VBoxVGA && acceleration3D() == Qt::Checked)
     {
         if (ppPanel)
             *ppPanel = m_pGraphicsGroup;
-        return UIWizardNewVM::tr("Use VBoxSVGA for accelerated Windows graphics.");
+        return QCoreApplication::translate("UIWizardNewVM", "Use VBoxSVGA for accelerated Windows graphics.");
     }
     for (QLineEdit *pMacField : { m_pMacAddress, m_pSecondaryMac })
     {
@@ -418,54 +524,70 @@ QString UIWindowsGuestOptions::validationError(QWidget **ppPanel /* = 0 */) cons
             continue;
         const QString strMacInput = pMacField->text().trimmed();
         if (strMacInput.isEmpty())
-            continue;
+            return QCoreApplication::translate("UIWizardNewVM", "A unique MAC address is required. Use the generate button.");
         const QString strMac = QString(strMacInput).remove(':').remove('-').toUpper();
         static const QRegularExpression pattern(QStringLiteral("\\A(?:[A-Fa-f0-9]{12}|[A-Fa-f0-9]{2}([:-])"
                                                                 "(?:[A-Fa-f0-9]{2}\\1){4}[A-Fa-f0-9]{2})\\z"));
         if (!pattern.match(strMacInput).hasMatch()
             || strMac == QStringLiteral("000000000000")
             || (strMacInput.left(2).toUInt(0, 16) & 1))
-            return UIWizardNewVM::tr("Enter a nonzero unicast MAC address with 12 hexadecimal digits.");
+            return QCoreApplication::translate("UIWizardNewVM", "Enter a nonzero unicast MAC address with 12 hexadecimal digits.");
     }
     if (secondaryNatEnabled() && !macAddress().isEmpty() && macAddress() == secondaryMacAddress())
-        return UIWizardNewVM::tr("Each virtual network adapter needs a distinct MAC address.");
+        return QCoreApplication::translate("UIWizardNewVM", "Each virtual network adapter needs a distinct MAC address.");
     if (option(QStringLiteral("blockIPv6")))
         for (const QString &strServer : dnsServers())
             if (strServer.contains(':'))
-                return UIWizardNewVM::tr("Use IPv4 DNS servers when IPv6 traffic is blocked.");
+                return QCoreApplication::translate("UIWizardNewVM", "Use IPv4 DNS servers when IPv6 traffic is blocked.");
     if (ppPanel)
         *ppPanel = m_pFingerprintGroup;
     for (auto it = m_identity.cbegin(); it != m_identity.cend(); ++it)
     {
         const QString strValue = it.value()->text().trimmed();
         if (strValue.isEmpty())
+        {
+            if (UINewVMIdentity::uniqueKeys().contains(it.key()))
+                return QCoreApplication::translate("UIWizardNewVM", "UUID and serials are required. Generate a new identity or enter unique values.");
             continue;
+        }
+        if (UINewVMIdentity::uniqueKeys().contains(it.key()) && strValue == QLatin1String("0"))
+            return QCoreApplication::translate("UIWizardNewVM", "A firmware placeholder cannot be used as a unique identity. Generate a new identity.");
         if (it.key() == QStringLiteral("DmiSystemUuid"))
         {
-            if (QUuid(strValue).isNull())
-                return UIWizardNewVM::tr("Enter a valid, nonzero system UUID.");
+            const QUuid uuid(strValue);
+            if (uuid.isNull() || (strValue.compare(uuid.toString(QUuid::WithoutBraces), Qt::CaseInsensitive) != 0
+                                 && strValue.compare(uuid.toString(), Qt::CaseInsensitive) != 0))
+                return QCoreApplication::translate("UIWizardNewVM", "Enter a valid, nonzero system UUID.");
         }
         else
         {
             static const QRegularExpression printable(QStringLiteral("\\A[\\x20-\\x7e]{1,64}\\z"));
             if (!printable.match(strValue).hasMatch())
-                return UIWizardNewVM::tr("SMBIOS values must contain at most 64 printable ASCII characters.");
+                return QCoreApplication::translate("UIWizardNewVM", "SMBIOS values must contain at most 64 printable ASCII characters.");
         }
+    }
+    if (!m_fGuestProvisioningEnabled)
+        return QString();
+    if (networkMode() == 5 && (!dnsServers().isEmpty() || !dnsSuffix().isEmpty() || option(QStringLiteral("blockNetBIOS"))))
+    {
+        if (ppPanel)
+            *ppPanel = m_pNetworkGroup;
+        return QCoreApplication::translate("UIWizardNewVM", "Adapter 1 must be enabled to apply its Windows DNS and NetBIOS settings.");
     }
     if (ppPanel)
         *ppPanel = m_pAntiOSGroup;
-    if (!m_pCustomScript->path().isEmpty())
+    if (!m_pCustomScript->text().isEmpty())
     {
-        if (QFileInfo(m_pCustomScript->path()).suffix().compare(QStringLiteral("ps1"), Qt::CaseInsensitive) != 0
+        if (QFileInfo(m_pCustomScript->text()).suffix().compare(QStringLiteral("ps1"), Qt::CaseInsensitive) != 0
             || customScript().isEmpty())
-            return UIWizardNewVM::tr("Select a readable UTF-8 PowerShell script of at most 32 KiB.");
+            return QCoreApplication::translate("UIWizardNewVM", "Select a readable UTF-8 PowerShell script of at most 32 KiB.");
     }
 
     if (ppPanel)
         *ppPanel = m_pNetworkGroup;
     const QStringList servers = dnsServers();
     if (servers.size() > 2)
-        return UIWizardNewVM::tr("Enter at most two DNS server addresses, separated by a comma.");
+        return QCoreApplication::translate("UIWizardNewVM", "Enter at most two DNS server addresses, separated by a comma.");
     for (const QString &strAddress : servers)
     {
         /* Exclude scope IDs, script syntax and ambiguous zero-padded IPv4 octets. */
@@ -475,16 +597,16 @@ QString UIWindowsGuestOptions::validationError(QWidget **ppPanel /* = 0 */) cons
         if (!pattern.match(strAddress).hasMatch()
             || (strAddress.contains('.') && leadingZero.match(strAddress).hasMatch())
             || !(RTNetIsIPv4AddrStr(address.constData()) || RTNetIsIPv6AddrStr(address.constData())))
-            return UIWizardNewVM::tr("Enter DNS servers as IPv4 or IPv6 addresses without scope IDs or zero-padded IPv4 octets.");
+            return QCoreApplication::translate("UIWizardNewVM", "Enter DNS servers as IPv4 or IPv6 addresses without scope IDs or zero-padded IPv4 octets.");
         if (RTNetStrIsIPv4AddrAny(address.constData()) || RTNetStrIsIPv6AddrAny(address.constData()))
-            return UIWizardNewVM::tr("An unspecified IP address cannot be used as a DNS server.");
+            return QCoreApplication::translate("UIWizardNewVM", "An unspecified IP address cannot be used as a DNS server.");
     }
 
     const QString strSuffix = dnsSuffix();
     if (!strSuffix.isEmpty())
     {
         static const QRegularExpression pattern(QStringLiteral("\\A[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\z"));
-        const QString strError = UIWizardNewVM::tr("Enter a valid DNS suffix, such as lab.example.com.");
+        const QString strError = QCoreApplication::translate("UIWizardNewVM", "Enter a valid DNS suffix, such as lab.example.com.");
         if (strSuffix.size() > 253)
             return strError;
         for (const QString &strLabel : strSuffix.split('.'))
@@ -499,12 +621,12 @@ QString UIWindowsGuestOptions::validationError(QWidget **ppPanel /* = 0 */) cons
     const QUrl url(QStringLiteral("http://") + strEndpoint, QUrl::StrictMode);
     if (!strEndpoint.isEmpty() && (strEndpoint.size() > 259 || !pattern.match(strEndpoint).hasMatch()
         || !url.isValid() || url.host().isEmpty() || url.port() <= 0))
-        return UIWizardNewVM::tr("Enter a proxy host and port without a URL scheme or credentials.");
+        return QCoreApplication::translate("UIWizardNewVM", "Enter a proxy host and port without a URL scheme or credentials.");
     if (UIWindowsGuestProvisioning::command(this, QStringLiteral("080027000001")).size() > 7600)
     {
         if (ppPanel)
             *ppPanel = m_pAntiOSGroup;
-        return UIWizardNewVM::tr("The compressed provisioning command is too large. Shorten the custom script.");
+        return QCoreApplication::translate("UIWizardNewVM", "The compressed provisioning command is too large. Shorten the custom script.");
     }
     return QString();
 }
@@ -562,13 +684,19 @@ ulong UIWindowsGuestOptions::monitorCount() const
 
 void UIWindowsGuestOptions::sltRetranslateUI()
 {
-    m_pPresetHint->setText(UIWizardNewVM::tr("Apply a profile, then adjust its settings in Network, AntiOS, Windows and Fingerprints. "
-                                           "Profiles update the controls immediately. Identity values and custom scripts are kept."));
+    m_pPresetHint->setText(QCoreApplication::translate("UIWizardNewVM", "Built-in presets keep your identity and custom script. Saved customization profiles exclude UUID, serials, MACs, credentials and scripts. "
+                                           "Loading a file validates all settings, clears the script and generates a new identity. RAM, CPU, storage and installer settings are configured separately."));
+    m_pGuestSettingsHint->setText(QCoreApplication::translate("UIWizardNewVM", "DNS, proxy, locale and Windows policies require a supported unattended Windows 10/11 ISO. Hardware and identity settings also work with manual installation."));
+    m_pCableConnected->setText(QCoreApplication::translate("UIWizardNewVM", "Cable connected"));
+    m_pNetworkMode->setItemText(2, QCoreApplication::translate("UIWizardNewVM", "Internal network"));
+    m_pNetworkMode->setItemText(3, QCoreApplication::translate("UIWizardNewVM", "Host-only adapter"));
+    m_pNetworkMode->setItemText(4, QCoreApplication::translate("UIWizardNewVM", "NAT Network"));
+    m_pNetworkMode->setItemText(5, QCoreApplication::translate("UIWizardNewVM", "Disconnected"));
     m_pProxy->setPlaceholderText(QStringLiteral("proxy.example.com:8080"));
-    m_pDnsServers->setPlaceholderText(UIWizardNewVM::tr("One or two IP addresses, separated by a comma"));
+    m_pDnsServers->setPlaceholderText(QCoreApplication::translate("UIWizardNewVM", "One or two IP addresses, separated by a comma"));
     m_pDnsSuffix->setPlaceholderText(QStringLiteral("lab.example.com"));
-    m_pMacAddress->setPlaceholderText(UIWizardNewVM::tr("Automatically generated if left blank"));
-    m_pMacAddress->setToolTip(UIWizardNewVM::tr("Use a unique unicast MAC address for virtual network adapter 1."));
+    m_pMacAddress->setPlaceholderText(QCoreApplication::translate("UIWizardNewVM", "Automatically generated if left blank"));
+    m_pMacAddress->setToolTip(QCoreApplication::translate("UIWizardNewVM", "Use a unique unicast MAC address for virtual network adapter 1."));
     const QString strError = validationError();
     m_pValidationError->setText(strError);
     m_pValidationError->setVisible(!strError.isEmpty());
@@ -579,36 +707,91 @@ void UIWindowsGuestOptions::sltRetranslateUI()
         pLabel->setText(strText);
         pLabel->setBuddy(pField);
     };
-    setLabel(m_pMacAddress, UIWizardNewVM::tr("Adapter 1 &MAC address"));
-    setLabel(m_pNetworkMode, UIWizardNewVM::tr("Adapter 1 attachment"));
-    setLabel(m_pBridge, UIWizardNewVM::tr("Host bridge interface"));
-    setLabel(m_pAdapterType, UIWizardNewVM::tr("Adapter 1 hardware model"));
-    m_pNetworkMode->setItemText(0, UIWizardNewVM::tr("NAT"));
-    m_pNetworkMode->setItemText(1, UIWizardNewVM::tr("Bridged network"));
-    m_pAdapterType->setItemText(0, UIWizardNewVM::tr("Recommended"));
-    m_pSecondaryNat->setText(UIWizardNewVM::tr("Enable adapter 2 with NAT"));
-    setLabel(m_pSecondaryMac, UIWizardNewVM::tr("Adapter 2 MAC address"));
-    m_pSecondaryMac->setPlaceholderText(UIWizardNewVM::tr("Automatically generated if left blank"));
-    setLabel(m_pDnsServers, UIWizardNewVM::tr("&DNS servers"));
-    setLabel(m_pDnsSuffix, UIWizardNewVM::tr("DNS s&uffix"));
-    setLabel(m_pProxy, UIWizardNewVM::tr("System HTTP &proxy"));
-    setLabel(m_pTimeZone, UIWizardNewVM::tr("&Time zone"));
-    setLabel(m_pRegionalFormat, UIWizardNewVM::tr("&Regional format"));
-    m_pSystemLocale->setText(UIWizardNewVM::tr("Also apply to &system locale for legacy apps"));
-    m_pSystemLocale->setToolTip(UIWizardNewVM::tr("The system locale takes effect after restarting the Windows guest."));
-    setLabel(m_pGraphics, UIWizardNewVM::tr("&3D acceleration"));
-    setLabel(m_pGraphicsController, UIWizardNewVM::tr("Virtual GPU model"));
-    setLabel(m_pAudioController, UIWizardNewVM::tr("Virtual audio model"));
-    m_pGraphicsController->setItemText(0, UIWizardNewVM::tr("Recommended"));
-    m_pAudioController->setItemText(0, UIWizardNewVM::tr("Recommended"));
-    setLabel(m_pMonitorCount, UIWizardNewVM::tr("&Monitor count"));
-    m_pMonitorCount->setSpecialValueText(UIWizardNewVM::tr("Recommended"));
-    m_pTimeZone->setItemText(0, UIWizardNewVM::tr("Installer default"));
-    m_pRegionalFormat->setItemText(0, UIWizardNewVM::tr("Installer default"));
-    m_pGraphics->setItemText(0, UIWizardNewVM::tr("Recommended"));
+    setLabel(m_pMacAddress, QCoreApplication::translate("UIWizardNewVM", "Adapter 1 &MAC address"));
+    setLabel(m_pNetworkMode, QCoreApplication::translate("UIWizardNewVM", "Adapter 1 attachment"));
+    setLabel(m_pNetworkName, QCoreApplication::translate("UIWizardNewVM", "Network name"));
+    setLabel(m_pBridge, QCoreApplication::translate("UIWizardNewVM", "Host bridge interface"));
+    setLabel(m_pAdapterType, QCoreApplication::translate("UIWizardNewVM", "Adapter 1 hardware model"));
+    m_pNetworkMode->setItemText(0, QCoreApplication::translate("UIWizardNewVM", "NAT"));
+    m_pNetworkMode->setItemText(1, QCoreApplication::translate("UIWizardNewVM", "Bridged network"));
+    m_pAdapterType->setItemText(0, QCoreApplication::translate("UIWizardNewVM", "Recommended"));
+    m_pSecondaryNat->setText(QCoreApplication::translate("UIWizardNewVM", "Enable adapter 2 with NAT"));
+    setLabel(m_pSecondaryMac, QCoreApplication::translate("UIWizardNewVM", "Adapter 2 MAC address"));
+    m_pSecondaryMac->setPlaceholderText(QCoreApplication::translate("UIWizardNewVM", "Automatically generated if left blank"));
+    setLabel(m_pDnsServers, QCoreApplication::translate("UIWizardNewVM", "&DNS servers"));
+    setLabel(m_pDnsSuffix, QCoreApplication::translate("UIWizardNewVM", "DNS s&uffix"));
+    setLabel(m_pProxy, QCoreApplication::translate("UIWizardNewVM", "System HTTP &proxy"));
+    setLabel(m_pTimeZone, QCoreApplication::translate("UIWizardNewVM", "&Time zone"));
+    setLabel(m_pRegionalFormat, QCoreApplication::translate("UIWizardNewVM", "&Regional format"));
+    m_pSystemLocale->setText(QCoreApplication::translate("UIWizardNewVM", "Also apply to &system locale for legacy apps"));
+    m_pSystemLocale->setToolTip(QCoreApplication::translate("UIWizardNewVM", "The system locale takes effect after restarting the Windows guest."));
+    setLabel(m_pGraphics, QCoreApplication::translate("UIWizardNewVM", "&3D acceleration"));
+    setLabel(m_pGraphicsController, QCoreApplication::translate("UIWizardNewVM", "Virtual GPU model"));
+    setLabel(m_pAudioController, QCoreApplication::translate("UIWizardNewVM", "Virtual audio model"));
+    m_pGraphicsController->setItemText(0, QCoreApplication::translate("UIWizardNewVM", "Recommended"));
+    m_pAudioController->setItemText(0, QCoreApplication::translate("UIWizardNewVM", "Recommended"));
+    setLabel(m_pMonitorCount, QCoreApplication::translate("UIWizardNewVM", "&Monitor count"));
+    m_pMonitorCount->setSpecialValueText(QCoreApplication::translate("UIWizardNewVM", "Recommended"));
+    m_pTimeZone->setItemText(0, QCoreApplication::translate("UIWizardNewVM", "Installer default"));
+    m_pRegionalFormat->setItemText(0, QCoreApplication::translate("UIWizardNewVM", "Installer default"));
+    m_pGraphics->setItemText(0, QCoreApplication::translate("UIWizardNewVM", "Recommended"));
 #ifdef VBOX_WITH_3D_ACCELERATION
-    m_pGraphics->setItemText(1, UIWizardNewVM::tr("Enable 3D acceleration"));
-    m_pGraphics->setItemText(2, UIWizardNewVM::tr("Disable 3D acceleration"));
-    m_pGraphics->setToolTip(UIWizardNewVM::tr("3D acceleration in Windows requires Guest Additions."));
+    m_pGraphics->setItemText(1, QCoreApplication::translate("UIWizardNewVM", "Enable 3D acceleration"));
+    m_pGraphics->setItemText(2, QCoreApplication::translate("UIWizardNewVM", "Disable 3D acceleration"));
+    m_pGraphics->setToolTip(QCoreApplication::translate("UIWizardNewVM", "3D acceleration in Windows requires Guest Additions."));
 #endif
+}
+
+void UIWindowsGuestOptions::regenerateIdentity()
+{
+    const QMap<QString, QString> values = UINewVMIdentity::generate();
+    for (auto it = values.cbegin(); it != values.cend(); ++it)
+        m_identity.value(it.key())->setText(it.value());
+    m_pMacAddress->setText(UINewVMIdentity::generateMac());
+    do
+        m_pSecondaryMac->setText(UINewVMIdentity::generateMac());
+    while (macAddress() == secondaryMacAddress());
+    updateValidation();
+}
+
+void UIWindowsGuestOptions::setGuestProvisioningEnabled(bool fEnabled)
+{
+    m_fGuestProvisioningEnabled = fEnabled;
+    const QList<QWidget*> fields = { m_pDnsServers, m_pDnsSuffix, m_pProxy, m_pTimeZone };
+    for (QWidget *pField : fields)
+        pField->setEnabled(fEnabled);
+    for (QCheckBox *pOption : m_options)
+        pOption->setEnabled(fEnabled);
+    m_pAntiOSGroup->setEnabled(fEnabled);
+    m_pRegionalGroup->setEnabled(fEnabled);
+    m_pGuestSettingsHint->setVisible(!fEnabled);
+    updateValidation();
+}
+
+bool UIWindowsGuestOptions::cableConnected() const
+{
+    return m_pCableConnected->isChecked() && networkMode() != 5;
+}
+
+QString UIWindowsGuestOptions::networkName() const
+{
+    return m_pNetworkName->currentText().trimmed();
+}
+
+void UIWindowsGuestOptions::setNetworkNames(const QStringList &hostOnly, const QStringList &natNetworks)
+{
+    m_hostOnlyNetworks = hostOnly;
+    m_natNetworks = natNetworks;
+    updateNetworkNames();
+}
+
+void UIWindowsGuestOptions::updateNetworkNames()
+{
+    m_pNetworkName->clear();
+    m_pNetworkName->setEditable(networkMode() == 2);
+    if (networkMode() == 3)
+        m_pNetworkName->addItems(m_hostOnlyNetworks);
+    if (networkMode() == 4)
+        m_pNetworkName->addItems(m_natNetworks);
+    m_pNetworkName->setEnabled(networkMode() >= 2 && networkMode() <= 4);
 }

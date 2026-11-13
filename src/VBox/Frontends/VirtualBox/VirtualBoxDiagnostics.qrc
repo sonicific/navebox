@@ -1,0 +1,5 @@
+<!DOCTYPE RCC><RCC version="1.0">
+  <qresource prefix="/diagnostics">
+    <file alias="browser.html">src/wizards/editors/UIBrowserDiagnostics.html</file>
+  </qresource>
+</RCC>

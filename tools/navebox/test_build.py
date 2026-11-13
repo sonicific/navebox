@@ -28,7 +28,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from build_environment import build_arguments, load_settings
+from build_environment import build_arguments, load_settings, required_files
 from package_windows import package_names
 
 
@@ -65,6 +65,31 @@ class BuildConfigurationTests(unittest.TestCase):
                 self.data['svn_revision'] = revision
                 with self.assertRaises(ValueError):
                     self.write_config()
+
+    def test_debug_build_uses_its_own_profile_and_output(self):
+        self.data['debug_local_config'] = 'profiles/debug config.kmk'
+        settings = self.write_config()
+        with patch('build_environment.make_path', side_effect=lambda path: path.as_posix()):
+            arguments = build_arguments(self.root, settings, 3, 'debug')
+        self.assertIn('KBUILD_TYPE=debug', arguments)
+        self.assertIn('PATH_OUT=' + (self.root / 'out/win.amd64/debug').as_posix(), arguments)
+        self.assertIn('LOCALCFG=' + (self.root / 'profiles/debug config.kmk').resolve().as_posix(), arguments)
+        self.assertEqual(settings['local_config'], self.root / 'toolchain/local_config')
+
+    def test_existing_configs_default_to_local_debug_profile(self):
+        self.assertEqual(self.write_config()['debug_local_config'], self.root / 'LocalConfig.kmk')
+
+    def test_app_builds_do_not_require_wix(self):
+        settings = self.write_config()
+        self.assertIn('WiX 4', required_files(self.root, settings))
+        self.assertFalse(any(name.startswith('WiX') for name in required_files(self.root, settings, False)))
+        with patch('build_environment.make_path', side_effect=lambda path: str(path)):
+            arguments = build_arguments(self.root, settings, 3, with_packaging=False)
+        self.assertFalse(any(value.startswith('VBOX_PATH_WIX=') for value in arguments))
+
+    def test_unknown_build_type_is_rejected(self):
+        with self.assertRaises(ValueError):
+            build_arguments(self.root, self.write_config(), 3, '../escape')
 
     def test_invalid_sdk_version_is_rejected(self):
         self.data['windows_sdk_version'] = '../other'

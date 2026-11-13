@@ -1200,6 +1200,10 @@ VirtualBox_SOURCES = \
 	src/wizards/editors/UIWizardCloneVMEditors.cpp \
 	src/wizards/editors/UIWizardNewVMEditors.cpp \
 	src/wizards/editors/UIWindowsGuestOptions.cpp \
+	src/wizards/editors/UIWindowsGuestOptionsProfile.cpp \
+	src/wizards/editors/UINewVMIdentity.cpp \
+	src/wizards/newvm/UINewVMIdentityRegistry.cpp \
+	src/wizards/newvm/UINewVMHardware.cpp \
 	src/wizards/newvm/UIWindowsGuestProvisioning.cpp \
 	src/wizards/newcloudvm/UIWizardNewCloudVM.cpp \
 	src/wizards/newcloudvm/UIWizardNewCloudVMPageExpert.cpp \
@@ -1706,6 +1710,8 @@ VirtualBox1_x4.qrc_RCCFLAGS  = -name BASIC1_X4
 UICommon_SOURCES          += VirtualBox2_x4.qrc
 VirtualBox2_x4.qrc_RCCFLAGS  = -name BASIC2_X4
 UICommon_SOURCES          += VirtualBox_xml.qrc
+UICommon_SOURCES          += VirtualBoxDiagnostics.qrc
+VirtualBoxDiagnostics.qrc_RCCFLAGS = -name DIAGNOSTICS
 VirtualBox_xml.qrc_RCCFLAGS  = -name BASIC_XML
 UICommon_SOURCES += $(VBOX_VIRTUALBOX_OUT_DIR)/VirtualBoxBrand.qrc
 $(VBOX_VIRTUALBOX_OUT_DIR)/VirtualBoxBrand.qrc_RCCFLAGS = -name BRAND
@@ -2004,7 +2010,36 @@ endif # darwin
 # GUI regression tests.  These use the installed UICommon resources without
 # creating a COM session, registering a VM or loading user settings.
 #
+tstNaveboxNewVM_TEMPLATE = VBoxQtGuiExe
+tstNaveboxNewVM_INST = $(INST_TESTCASE)
+tstNaveboxNewVM_INCS = $(VBOX_GUI_INC_DIRS) $(UICommon_0_OUTDIR)/include
+tstNaveboxNewVM_DEFS.win = VBOX_WS_WIN
+tstNaveboxNewVM_DEFS.darwin = VBOX_WS_MAC
+tstNaveboxNewVM_DEFS.linux = VBOX_WS_NIX
+tstNaveboxNewVM_DEFS.freebsd = VBOX_WS_NIX
+tstNaveboxNewVM_DEFS.solaris = VBOX_WS_NIX
+tstNaveboxNewVM_QT_MOCHDRS = src/wizards/editors/UIWindowsGuestOptions.h
+tstNaveboxNewVM_SOURCES = \
+	testcase/tstNaveboxNewVM.cpp \
+	testcase/tstNaveboxNewVMRegistry.cpp \
+	src/wizards/newvm/UINewVMIdentityRegistry.cpp \
+	src/wizards/newvm/UINewVMHardware.cpp \
+	src/wizards/editors/UIWindowsGuestOptions.cpp \
+	src/wizards/editors/UIWindowsGuestOptionsProfile.cpp \
+	src/wizards/editors/UINewVMIdentity.cpp \
+	src/wizards/newvm/UIWindowsGuestProvisioning.cpp
+tstNaveboxNewVM_QT_MODULES = Core Gui Widgets
+tstNaveboxNewVM_CXXFLAGS.win = /permissive-
+tstNaveboxNewVM_LIBS = $(LIB_RUNTIME)
+ifeq ($(KBUILD_TARGET),win)
+ tstNaveboxNewVM_LIBS += $(PATH_STAGE_LIB)/UICommon$(VBOX_SUFF_LIB)
+ tstNaveboxNewVM_LDFLAGS.win = /SUBSYSTEM:console
+else
+ tstNaveboxNewVM_LIBS += $(PATH_STAGE_DLL)/UICommon$(VBOX_SUFF_DLL)
+endif
+
 ifdef VBOX_WITH_TESTCASES
+ PROGRAMS += tstNaveboxNewVM
  PROGRAMS += tstNaveboxGui
  tstNaveboxGui_TEMPLATE = VBoxQtGuiExe
  tstNaveboxGui_INST = $(INST_TESTCASE)

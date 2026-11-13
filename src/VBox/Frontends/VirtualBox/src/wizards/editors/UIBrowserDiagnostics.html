@@ -1,0 +1,103 @@
+<!doctype html>
+<!-- Copyright (C) 2026 Oracle and/or its affiliates. SPDX-License-Identifier: GPL-3.0-only -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Navebox browser diagnostics</title>
+<style>
+body { font: 16px system-ui,sans-serif; margin: 2rem auto; max-width: 72rem; padding: 0 1rem; color: #172536; background: #f5f7fa; }
+button { font: inherit; padding: .6rem 1rem; margin: .5rem .5rem .5rem 0; cursor: pointer; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 1rem; background: white; border: 1px solid #ccd5df; }
+</style>
+<h1>Navebox browser diagnostics</h1>
+<p>Open this file inside the guest browser. The report measures what this browser exposes now.
+It makes no network requests and sends no data. It cannot verify public IP, DNS routing, proxy enforcement,
+WebRTC network exposure, or whether another VM has the same results. Browser updates, privacy protections,
+fonts and graphics drivers can change these measurements. VM serials do not set a Canvas or WebGL hash.</p>
+<button id="measure">Measure again</button><button id="save" disabled>Save local JSON</button>
+<pre id="report" aria-live="polite">Measuring…</pre>
+<script>
+"use strict";
+let latest = null;
+const report = document.getElementById("report");
+const measureButton = document.getElementById("measure");
+const saveButton = document.getElementById("save");
+async function digest(bytes) {
+    if (!globalThis.crypto || !crypto.subtle) return { unavailable: "SHA-256 API unavailable in this context" };
+    const value = await crypto.subtle.digest("SHA-256", bytes);
+    return Array.from(new Uint8Array(value), b => b.toString(16).padStart(2, "0")).join("");
+}
+async function attempt(action) {
+    try { return await action(); } catch (error) { return { unavailable: String(error) }; }
+}
+async function canvas2d() {
+    const canvas = document.createElement("canvas");
+    canvas.width = 320; canvas.height = 100;
+    const context = canvas.getContext("2d");
+    if (!context) return { unavailable: "2D context unavailable" };
+    const gradient = context.createLinearGradient(0, 0, 320, 100);
+    gradient.addColorStop(0, "#248ed4"); gradient.addColorStop(1, "#f79341");
+    context.fillStyle = gradient; context.fillRect(0, 0, 320, 100);
+    context.font = "19px Arial, sans-serif"; context.fillStyle = "#172536";
+    context.fillText("Navebox Canvas Ω Tiếng Việt", 7, 35);
+    context.globalCompositeOperation = "multiply";
+    context.beginPath(); context.arc(100, 60, 30, 0, 2 * Math.PI); context.fill();
+    const pixels = context.getImageData(0, 0, 320, 100).data;
+    return { width: 320, height: 100, pixelsSHA256: await digest(pixels),
+        textWidth: context.measureText("Navebox Canvas Ω Tiếng Việt").width };
+}
+async function webgl(kind) {
+    const canvas = document.createElement("canvas");
+    canvas.width = 64; canvas.height = 64;
+    const gl = canvas.getContext(kind, { preserveDrawingBuffer: true });
+    if (!gl) return { unavailable: kind + " context unavailable or blocked" };
+    try {
+        const debug = gl.getExtension("WEBGL_debug_renderer_info");
+        const parameters = {};
+        for (const name of ["VERSION", "SHADING_LANGUAGE_VERSION", "VENDOR", "RENDERER", "MAX_TEXTURE_SIZE",
+            "MAX_RENDERBUFFER_SIZE", "MAX_VERTEX_ATTRIBS", "MAX_COMBINED_TEXTURE_IMAGE_UNITS", "MAX_VIEWPORT_DIMS"]) {
+            const value = gl.getParameter(gl[name]);
+            parameters[name] = ArrayBuffer.isView(value) ? Array.from(value) : value;
+        }
+        parameters.unmaskedVendor = debug ? gl.getParameter(debug.UNMASKED_VENDOR_WEBGL) : "Extension unavailable or blocked";
+        parameters.unmaskedRenderer = debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : "Extension unavailable or blocked";
+        parameters.extensions = (gl.getSupportedExtensions() || []).sort();
+        parameters.contextAttributes = gl.getContextAttributes();
+        return parameters;
+    } finally {
+        const release = gl.getExtension("WEBGL_lose_context");
+        if (release) release.loseContext();
+    }
+}
+async function measure() {
+    measureButton.disabled = true; saveButton.disabled = true; latest = null;
+    try {
+        const result = { schema: "navebox-browser-diagnostics", version: 1, measuredAt: new Date().toISOString() };
+        result.browser = await attempt(() => ({ userAgent: navigator.userAgent, platform: navigator.platform,
+            languages: Array.from(navigator.languages || []), hardwareConcurrency: navigator.hardwareConcurrency ?? null,
+            deviceMemoryGiBApproximate: navigator.deviceMemory ?? null, maxTouchPoints: navigator.maxTouchPoints,
+            cookieEnabled: navigator.cookieEnabled, doNotTrack: navigator.doNotTrack ?? null }));
+        result.environment = await attempt(() => ({ locale: Intl.DateTimeFormat().resolvedOptions().locale,
+            timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, utcOffsetMinutes: new Date().getTimezoneOffset(),
+            screen: { width: screen.width, height: screen.height, availableWidth: screen.availWidth,
+                availableHeight: screen.availHeight, colorDepth: screen.colorDepth, pixelDepth: screen.pixelDepth },
+            devicePixelRatio, viewport: { width: innerWidth, height: innerHeight } }));
+        result.canvas2d = await attempt(canvas2d);
+        result.webgl = await attempt(() => webgl("webgl"));
+        result.webgl2 = await attempt(() => webgl("webgl2"));
+        result.webgpu = { apiPresent: "gpu" in navigator, adapterNotRequested: true };
+        latest = result; report.textContent = JSON.stringify(result, null, 2); saveButton.disabled = false;
+    } catch (error) { report.textContent = String(error); }
+    finally { measureButton.disabled = false; }
+}
+measureButton.addEventListener("click", measure);
+saveButton.addEventListener("click", () => {
+    if (!latest) return;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(latest, null, 2)], { type: "application/json" }));
+    const link = document.createElement("a"); link.href = url; link.download = "navebox-browser-diagnostics.json";
+    document.body.appendChild(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+measure();
+</script>
+</html>

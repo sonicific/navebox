@@ -91,6 +91,22 @@ other hosts without SDKs:
 .\build.cmd release
 ```
 
+The root GNU `Makefile` adds `make dev` and `make prod` for building, deploying
+Qt and launching debug and release output. `make build-dev` and `make build`
+build and deploy without launching; `make run-dev` and `make run-prod` launch
+existing complete output without loading SDK configuration. `make check`,
+`make doctor`, `make package` and `make release` wrap the corresponding stages.
+`make help` lists the commands. Set `VBOX_JOBS`, `VBOX_BUILD_CONFIG` or
+`VBOX_PYTHON` on the Make command line to override their defaults.
+
+The optional JSON key `debug_local_config` defaults to `LocalConfig.kmk`;
+`local_config` continues to select the release profile. Both are read without
+rewriting them. Build types use separate `out/win.amd64/debug` and
+`out/win.amd64/release` trees and separate compile/Qt-deployment logs. App-only
+builds skip WiX file checks. Packaging remains release-only. Close running
+apps and VMs using an output tree before rebuilding it; launch commands
+preserve the caller's `VBOX_USER_HOME` and do not register COM or drivers.
+
 On this development machine, `navebox-build.local.json` points to the existing
 machine-local release profile and toolchains. For a new checkout:
 
@@ -120,11 +136,15 @@ Individual stages and a different local configuration are available:
 
 ```text
 .\build.cmd compile --jobs 8
+.\build.cmd compile --build-type debug --jobs 8
+.\build.cmd dev
+.\build.cmd prod
+.\build.cmd run --build-type debug
 .\build.cmd package --jobs 8
 .\build.cmd release --config path/to/local-build.json
 ```
 
-`compile` builds binaries; `package` uses matching existing release output,
+`compile` builds binaries and deploys Qt; `package` uses matching existing release output,
 stages Qt and builds/verifies installers. Use `release` for the complete
 sequence after source changes. The helper does not download dependencies,
 create/install certificates, register COM/services/drivers, install the app,

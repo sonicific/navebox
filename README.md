@@ -104,12 +104,49 @@ artifacts, and writes delivery files to:
 out/win.amd64/release/delivery
 ```
 
+With GNU Make installed, the root `Makefile` provides the same workflow:
+
+| Command | Action |
+| --- | --- |
+| `make dev` | Build debug, deploy Qt and launch the app |
+| `make prod` | Build release, deploy Qt and launch the app |
+| `make build-dev` | Build debug and deploy Qt |
+| `make build` | Build release and deploy Qt |
+| `make run-dev` / `make run-prod` | Launch an existing debug / release build |
+| `make doctor` | Check Windows toolchain and packaging prerequisites |
+| `make check` | Run checks without SDKs or a running VM |
+| `make package` | Package and verify existing release output |
+| `make release` | Build, package and verify release artifacts |
+| `make help` | Show shortcuts and configurable Make variables |
+
+Debug uses `LocalConfig.kmk`, or the optional `debug_local_config` path in
+`navebox-build.local.json`. Release uses `local_config` from the same JSON.
+Outputs stay separate under `out/win.amd64/debug` and
+`out/win.amd64/release`. Close apps and VMs using the selected output before
+rebuilding. `run-dev` and `run-prod` use existing output without requiring SDKs
+or the build JSON. They retain the caller's profile, including `VBOX_USER_HOME`.
+
+Override build inputs without editing the Makefile:
+
+```text
+make dev VBOX_JOBS=4
+make build VBOX_BUILD_CONFIG="path/to/local-build.json"
+make check VBOX_PYTHON="py -3"
+```
+
+`prod` launches the release executable; `release` produces installers.
+The Makefile wraps the Python helper and does not replace `Makefile.kmk`;
+`kmk` continues to use the existing kBuild entry point.
+
 For a new checkout, copy `navebox-build.example.json` to
 `navebox-build.local.json`, then prepare
 `LocalConfig.release.kmk` from
 `tools/navebox/LocalConfig.release.example.kmk`. Configure actual SDK, Qt,
 WiX, compiler and signing paths locally. These files are ignored and must not
 contain credentials committed to the repository.
+Prepare the debug profile separately in `LocalConfig.kmk` before using
+`make dev` or `make build-dev`. App builds do not require installed WiX tools;
+packaging and the full doctor check do.
 
 > `build.cmd` does not install Navebox, register COM/services/drivers, download
 > dependencies, create certificates or change Windows security settings.

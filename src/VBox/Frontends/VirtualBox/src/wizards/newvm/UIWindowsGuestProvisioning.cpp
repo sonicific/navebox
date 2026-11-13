@@ -89,7 +89,7 @@ static QString uiWindowsGuestPolicy(const QString &strPath, const QString &strNa
 
 QString UIWindowsGuestProvisioning::command(const UIWindowsGuestOptions *pOptions, const QString &strMac)
 {
-    if (!pOptions)
+    if (!pOptions || !pOptions->guestProvisioningEnabled())
         return QString();
     QString strSteps;
     if (!pOptions->dnsServers().isEmpty() || !pOptions->dnsSuffix().isEmpty() || pOptions->option(QStringLiteral("blockNetBIOS")))

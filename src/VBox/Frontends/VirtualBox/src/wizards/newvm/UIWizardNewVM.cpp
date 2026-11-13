@@ -29,6 +29,7 @@
 #include <QAbstractButton>
 #include <QDir>
 #include <QLayout>
+#include <QMessageBox>
 
 /* GUI includes: */
 #include "UIGlobalSession.h"
@@ -41,6 +42,9 @@
 #include "UIWizardNewVM.h"
 #include "UIWizardNewVMEditors.h"
 #include "UIWindowsGuestOptions.h"
+#include "UINewVMIdentity.h"
+#include "UINewVMHardware.h"
+#include "UINewVMIdentityRegistry.h"
 #include "UIWindowsGuestProvisioning.h"
 #include "UIWizardNewVMNameOSTypePage.h"
 #include "UIWizardNewVMExpertPage.h"
@@ -73,6 +77,7 @@ UIWizardNewVM::UIWizardNewVM(QWidget *pParent,
                              const QString &strMachineGroup,
                              const QString &strISOFilePath /* = QString() */)
     : UINativeWizard(pParent, WizardType_NewVM, "tk_create-vm" /* help keyword */)
+    , m_fMachineRegistered(false)
     , m_strMachineGroup(strMachineGroup)
     , m_iIDECount(0)
     , m_iSATACount(0)
@@ -109,6 +114,7 @@ void UIWizardNewVM::populatePages()
     const CSystemProperties comProperties = gpGlobalSession->virtualBox().GetSystemProperties();
     m_pWindowsGuestOptions = new UIWindowsGuestOptions(comProperties.GetMaxGuestMonitors(), this);
     m_pWindowsGuestOptions->setBridgedAdapters(UINetworkAttachmentEditor::bridgedAdapters());
+    m_pWindowsGuestOptions->setNetworkNames(UINetworkAttachmentEditor::hostInterfaces(), UINetworkAttachmentEditor::natNetworks());
     m_pWindowsGuestOptions->hide();
     UIWizardNewVMExpertPage *pPage = new UIWizardNewVMExpertPage(m_pActionPool, m_pWindowsGuestOptions);
     addPage(pPage);
@@ -118,6 +124,9 @@ void UIWizardNewVM::populatePages()
 
 void UIWizardNewVM::cleanWizard()
 {
+    /* A failed unregister must never turn cleanup into deletion of a registered VM. */
+    if (m_fMachineRegistered)
+        return;
     /* Try to delete the hard disk in case we have created one: */
     deleteVirtualDisk();
     /* Cleanup the machine folder: */
@@ -130,7 +139,10 @@ void UIWizardNewVM::cleanWizard()
 bool UIWizardNewVM::createVM()
 {
     const bool fCustomizeWindows = isWindowsGuestOptionsAvailable();
-    if (fCustomizeWindows && !m_pWindowsGuestOptions->isComplete())
+    m_pWindowsGuestOptions->setGuestProvisioningEnabled(fCustomizeWindows);
+    if (m_fMachineRegistered)
+        return false;
+    if (!m_pWindowsGuestOptions->isComplete() || !checkIdentity())
     {
         cleanWizard();
         return false;
@@ -167,7 +179,7 @@ bool UIWizardNewVM::createVM()
     m_machine.SetCPUCount(iVPUCount);
     /* Correct the VRAM size since API does not take fullscreen memory requirements into account: */
     CGraphicsAdapter comGraphics = m_machine.GetGraphicsAdapter();
-    if (fCustomizeWindows && m_pWindowsGuestOptions->graphicsController() >= 0)
+    if (m_pWindowsGuestOptions->graphicsController() >= 0)
     {
         comGraphics.SetGraphicsControllerType(static_cast<KGraphicsControllerType>(m_pWindowsGuestOptions->graphicsController()));
         if (!comGraphics.isOk())
@@ -179,7 +191,13 @@ bool UIWizardNewVM::createVM()
     }
     comGraphics.SetVRAMSize(qMax(comGraphics.GetVRAMSize(),
                                  (ULONG)(UIGuestOSTypeHelpers::requiredVideoMemory(m_guestOSTypeId) / _1M)));
-    if (fCustomizeWindows && m_pWindowsGuestOptions->acceleration3D() != Qt::PartiallyChecked)
+    if (!comGraphics.isOk())
+    {
+        UINotificationMessage::cannotChangeGraphicsAdapterParameter(comGraphics);
+        cleanWizard();
+        return false;
+    }
+    if (m_pWindowsGuestOptions->acceleration3D() != Qt::PartiallyChecked)
     {
         comGraphics.SetFeature(KGraphicsFeature_Acceleration3D, m_pWindowsGuestOptions->acceleration3D() == Qt::Checked);
         if (!comGraphics.isOk())
@@ -189,7 +207,7 @@ bool UIWizardNewVM::createVM()
             return false;
         }
     }
-    const ULONG cMonitors = fCustomizeWindows ? m_pWindowsGuestOptions->monitorCount() : 0;
+    const ULONG cMonitors = m_pWindowsGuestOptions->monitorCount();
     if (cMonitors)
     {
         comGraphics.SetMonitorCount(cMonitors);
@@ -236,7 +254,7 @@ bool UIWizardNewVM::createVM()
         return false;
     }
 
-    if (fCustomizeWindows && m_pWindowsGuestOptions->audioController() >= 0)
+    if (m_pWindowsGuestOptions->audioController() >= 0)
     {
         CAudioAdapter comAudio = m_machine.GetAudioSettings().GetAdapter();
         comAudio.SetAudioController(static_cast<KAudioControllerType>(m_pWindowsGuestOptions->audioController()));
@@ -247,23 +265,16 @@ bool UIWizardNewVM::createVM()
             return false;
         }
     }
-    if (fCustomizeWindows)
+    if (!UINewVMHardware::applyIdentity(m_machine, *m_pWindowsGuestOptions, m_fEFIEnabled))
     {
-        const QMap<QString, QString> identity = m_pWindowsGuestOptions->identityValues();
-        const QString strPrefix = m_fEFIEnabled ? QStringLiteral("VBoxInternal/Devices/efi/0/Config/")
-                                                : QStringLiteral("VBoxInternal/Devices/pcbios/0/Config/");
-        for (auto it = identity.cbegin(); it != identity.cend(); ++it)
-        {
-            const QString strValue = it.key() == QStringLiteral("DmiSystemUuid") ? it.value()
-                                    : QStringLiteral("string:") + it.value();
-            m_machine.SetExtraData(strPrefix + it.key(), strValue);
-            if (!m_machine.isOk())
-            {
-                UINotificationMessage::cannotChangeMachineParameter(m_machine);
-                cleanWizard();
-                return false;
-            }
-        }
+        cleanWizard();
+        return false;
+    }
+
+    if (!configureNetwork())
+    {
+        cleanWizard();
+        return false;
     }
 
     /* The Windows provisioning command can now reference the configured adapter. */
@@ -279,6 +290,21 @@ bool UIWizardNewVM::createVM()
     {
         UINotificationMessage::cannotRegisterMachine(vbox, m_machine.GetName(), this);
         cleanWizard();
+        return false;
+    }
+
+    m_fMachineRegistered = true;
+    /* A second wizard may have registered a conflicting identity during creation. */
+    if (!checkIdentity(true))
+    {
+        m_machine.Unregister(KCleanupMode_UnregisterOnly);
+        if (m_machine.isOk())
+        {
+            m_fMachineRegistered = false;
+            cleanWizard();
+        }
+        else
+            UINotificationMessage::cannotRemoveMachine(m_machine, this);
         return false;
     }
 
@@ -320,63 +346,15 @@ bool UIWizardNewVM::configureBootOrder()
     return true;
 }
 
+bool UIWizardNewVM::configureNetwork()
+{
+    return UINewVMHardware::applyNetwork(m_machine, *m_pWindowsGuestOptions);
+}
+
 bool UIWizardNewVM::configureWindowsInstall(bool fCustomizeWindows)
 {
     const QString strTimeZone = fCustomizeWindows ? m_pWindowsGuestOptions->timeZone() : QString();
-    QString strMac = fCustomizeWindows ? m_pWindowsGuestOptions->macAddress() : QString();
-    if (fCustomizeWindows)
-    {
-        CNetworkAdapter comAdapter = m_machine.GetNetworkAdapter(0);
-        if (!m_machine.isOk())
-            return UINotificationMessage::cannotAcquireMachineParameter(m_machine);
-        AssertReturn(!comAdapter.isNull(), false);
-        comAdapter.SetAttachmentType(m_pWindowsGuestOptions->networkMode() == 1 ? KNetworkAttachmentType_Bridged
-                                                                              : KNetworkAttachmentType_NAT);
-        if (comAdapter.isOk() && m_pWindowsGuestOptions->networkMode() == 1)
-            comAdapter.SetBridgedInterface(m_pWindowsGuestOptions->bridgedAdapter());
-        if (comAdapter.isOk() && m_pWindowsGuestOptions->networkAdapterType() >= 0)
-            comAdapter.SetAdapterType(static_cast<KNetworkAdapterType>(m_pWindowsGuestOptions->networkAdapterType()));
-        if (!comAdapter.isOk())
-        {
-            UINotificationMessage::cannotChangeNetworkAdapterParameter(comAdapter);
-            return false;
-        }
-        if (strMac.isEmpty())
-        {
-            strMac = comAdapter.GetMACAddress();
-            if (!comAdapter.isOk())
-            {
-                UINotificationMessage::cannotAcquireNetworkAdapterParameter(comAdapter);
-                return false;
-            }
-        }
-        else
-        {
-            comAdapter.SetMACAddress(strMac);
-            if (!comAdapter.isOk())
-            {
-                UINotificationMessage::cannotChangeNetworkAdapterParameter(comAdapter);
-                return false;
-            }
-        }
-        if (m_pWindowsGuestOptions->secondaryNatEnabled())
-        {
-            CNetworkAdapter comSecondary = m_machine.GetNetworkAdapter(1);
-            if (!m_machine.isOk())
-                return UINotificationMessage::cannotAcquireMachineParameter(m_machine);
-            comSecondary.SetEnabled(true);
-            if (comSecondary.isOk())
-                comSecondary.SetAttachmentType(KNetworkAttachmentType_NAT);
-            if (comSecondary.isOk() && !m_pWindowsGuestOptions->secondaryMacAddress().isEmpty())
-                comSecondary.SetMACAddress(m_pWindowsGuestOptions->secondaryMacAddress());
-            if (!comSecondary.isOk())
-            {
-                UINotificationMessage::cannotChangeNetworkAdapterParameter(comSecondary);
-                return false;
-            }
-        }
-    }
-
+    const QString strMac = m_pWindowsGuestOptions->macAddress();
     const QString strCommand = UIWindowsGuestProvisioning::command(fCustomizeWindows ? m_pWindowsGuestOptions : 0, strMac);
     const bool fHasSettings = !strTimeZone.isEmpty() || !strCommand.isEmpty();
     if (!m_fWindowsInstallCustomized && !fHasSettings)
@@ -455,11 +433,12 @@ void UIWizardNewVM::deleteVirtualDisk()
 
 bool UIWizardNewVM::attachDefaultDevices()
 {
-    bool success = true;
+    bool success = false;
     QUuid uMachineId = m_machine.GetId();
     CSession session = openSession(uMachineId, KLockType_Write, this);
     if (!session.isNull())
     {
+        success = true;
         CMachine machine = session.GetMachine();
         if (!m_virtualDisk.isNull())
         {
@@ -478,6 +457,13 @@ bool UIWizardNewVM::attachDefaultDevices()
                         success = false;
                     }
                 }
+                else
+                    success = false;
+            }
+            else
+            {
+                UINotificationMessage::cannotAcquireMachineParameter(machine);
+                success = false;
             }
         }
         /* Save machine settings here because  portNumberForDevice needs to inquiry port attachments of the controller: */
@@ -565,11 +551,17 @@ bool UIWizardNewVM::attachDefaultDevices()
     if (!success)
     {
         /* Unregister VM on failure: */
-        const QVector<CMedium> media = m_machine.Unregister(KCleanupMode_DetachAllReturnHardDisksAndVMRemovable);
+        m_machine.Unregister(KCleanupMode_DetachAllReturnHardDisksAndVMRemovable);
         if (!m_machine.isOk())
             UINotificationMessage::cannotRemoveMachine(m_machine, this);
         else
         {
+            m_fMachineRegistered = false;
+            /* Only the disk created by this wizard belongs to its rollback.
+             * Never pass an existing user disk or installation ISO to DeleteConfig. */
+            QVector<CMedium> media;
+            if (m_enmDiskSource == SelectedDiskSource_New && !m_virtualDisk.isNull())
+                media << m_virtualDisk;
             UINotificationProgressMachineMediaRemove *pNotification =
                 new UINotificationProgressMachineMediaRemove(m_machine, media);
             handleNotificationProgressNow(pNotification);
@@ -1066,7 +1058,7 @@ LONG UIWizardNewVM::portNumberForDevice(CStorageController &comController)
         return -1;
     }
     /* Check if we can increase the port count: */
-    if (portCount + 1 >= (LONG)comController.GetMaxPortCount())
+    if (portCount + 1 > (LONG)comController.GetMaxPortCount())
     {
         UINotificationMessage::cannotChangeStorageControllerParameter(comController);
         return -1;
@@ -1079,4 +1071,23 @@ LONG UIWizardNewVM::portNumberForDevice(CStorageController &comController)
     }
     /* Use the last port: */
     return comController.GetPortCount() - 1;
+}
+
+bool UIWizardNewVM::checkIdentity(bool fRegistered /* = false */)
+{
+    QMap<QString, QStringList> candidate;
+    const QMap<QString, QString> values = m_pWindowsGuestOptions->identityValues();
+    for (const QString &strKey : UINewVMIdentity::uniqueKeys())
+        candidate[strKey] << values.value(strKey);
+    candidate[QStringLiteral("MAC")] << m_pWindowsGuestOptions->macAddress();
+    if (m_pWindowsGuestOptions->secondaryNatEnabled())
+        candidate[QStringLiteral("MAC")] << m_pWindowsGuestOptions->secondaryMacAddress();
+    const QString strError = UINewVMIdentityRegistry::check(gpGlobalSession->virtualBox(), candidate,
+                                                          fRegistered ? m_machine.GetId() : QUuid());
+    if (strError.isEmpty())
+        return true;
+    QMessageBox message(QMessageBox::Warning, tr("Machine identity"), strError, QMessageBox::Ok, this);
+    message.setTextFormat(Qt::PlainText);
+    message.exec();
+    return false;
 }

@@ -13,8 +13,34 @@
           <uicontrol>Unattended Install</uicontrol>, <uicontrol>Hardware</uicontrol>, or <uicontrol>Hard Disk</uicontrol>
           as needed. <uicontrol>Presets</uicontrol>, <uicontrol>Network</uicontrol>, <uicontrol>AntiOS</uicontrol>,
           <uicontrol>Windows</uicontrol>, <uicontrol>Fingerprints</uicontrol>, and
-          <uicontrol>Virtual Graphics</uicontrol> are available for supported unattended Windows 10 and Windows 11
-          installation. See <xref href="create-vm-unattended-install.dita"/>.</p>
+          <uicontrol>Virtual Graphics</uicontrol> provide additional customization.
+          Hardware, network attachment, and firmware identity settings are also available for manual installation
+          and without an ISO. Guest DNS, proxy, locale, and Windows policies require supported unattended
+          Windows 10 or Windows 11 installation. See <xref href="create-vm-unattended-install.dita"/>.</p>
+        <p>Each new wizard generates distinct system UUID, system, motherboard and chassis serials, and MAC addresses.
+          These values remain fixed for that VM. Before creating a machine, the wizard checks the UUID and serials
+          against registered machines in the current user profile, and checks each configured MAC against all their
+          adapters, including disabled adapters. A conflict or inaccessible registered machine blocks creation.
+          Generate a new identity or enter distinct values to resolve a conflict. Other users, unregistered machines,
+          cloned or imported VMs, and later changes made outside this wizard are outside this check.</p>
+        <p>Models, RAM and CPU counts may be shared between VMs. Distinct VM identities do not guarantee distinct
+          browser fingerprints, public IP addresses, Windows security identifiers, or guest application identities.</p>
+        <p>In <uicontrol>Presets</uicontrol>, save or load a reusable customization profile. Files use a versioned JSON
+          format limited to 64 KiB and exclude unique identifiers, credentials and provisioning scripts. Loading a file
+          validates all settings before applying them, clears the selected script, and generates fresh UUID, serials and
+          MACs. RAM, CPU, disk, ISO and unattended account choices are configured separately. Built-in presets preserve
+          the current identity and script. Keep profile files private if their network names or endpoints are sensitive.</p>
+        <p>In <uicontrol>Network</uicontrol>, choose NAT, bridged, internal, host-only, NAT Network or disconnected
+          attachment and the adapter cable state. Host-only interfaces and NAT Networks must already exist.
+          VMs on the same named internal or NAT Network can communicate with each other. A locally administered MAC
+          does not allocate a separate public IP; NAT commonly shares the host's external connection.</p>
+        <p>In <uicontrol>Fingerprints</uicontrol>, customize the supported system, motherboard, chassis and BIOS strings.
+          Required UUID and serials cannot be empty or use the zero firmware placeholder. Other blank strings retain
+          firmware defaults. Use <uicontrol>Export offline browser diagnostics</uicontrol> to save an HTML page, copy it
+          into the guest, and open it in the browser being tested. It reports Canvas pixel SHA-256 when available,
+          WebGL 1/2 renderer information and limits, screen, locale, time zone and reported CPU and memory capabilities.
+          Blocked or unsupported APIs are reported as unavailable. The page makes no network requests and can save
+          its measurements locally as JSON. It cannot verify public IP, DNS, proxy routing or WebRTC network exposure.</p>
         <p>The exact settings available depend on the architecture of the host platform.</p>
       </li>
     </ul>

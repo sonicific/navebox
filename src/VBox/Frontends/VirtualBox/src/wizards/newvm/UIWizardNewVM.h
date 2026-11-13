@@ -74,6 +74,8 @@ public:
     const UIWindowsGuestOptions *windowsGuestOptions() const { return m_pWindowsGuestOptions; }
     bool isProductKeyRequired() const;
 
+    /** Checks candidate identity against all VMs registered in this user profile. */
+    bool checkIdentity(bool fRegistered = false);
     bool createVM();
     bool createVirtualDisk();
 
@@ -190,7 +192,9 @@ private:
     QString getNextControllerName(KStorageBus type);
     /** Prefers a newly created BIOS hard disk after the first installation stage. */
     bool configureBootOrder();
-    /** Sets the primary adapter MAC and prepares unattended Windows setup before VM registration. */
+    /** Applies virtual NIC settings independently of unattended guest installation. */
+    bool configureNetwork();
+    /** Prepares unattended Windows setup before VM registration. */
     bool configureWindowsInstall(bool fCustomizeWindows);
     void deleteVirtualDisk();
     bool checkUnattendedInstallError(const CUnattended &comUnattended) const;
@@ -199,6 +203,7 @@ private:
      * @{ */
        CMedium m_virtualDisk;
        CMachine m_machine;
+       bool m_fMachineRegistered; /**< Prevents cleanup from deleting resources still owned by a registered VM. */
        QString m_strMachineGroup;
        int m_iIDECount;
        int m_iSATACount;

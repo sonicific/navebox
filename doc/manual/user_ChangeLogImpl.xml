@@ -80,6 +80,14 @@ Rules for adding a changelog entry to make them look more uniform:
     <itemizedlist>
 
       <listitem>
+        <para>Navebox GUI: Added stable per-machine UUID, serial and MAC defaults,
+          registered identity collision checks, reusable customization profiles
+          with fresh identities, additional SMBIOS fields and network modes,
+          and offline browser diagnostics. Enabled hardware customization during
+          manual installation and protected existing media during failed creation</para>
+      </listitem>
+
+      <listitem>
         <para>Navebox GUI: Fixed manual OS installations restarting from the
           ISO after reboot by preferring the new hard disk in BIOS VMs</para>
       </listitem>

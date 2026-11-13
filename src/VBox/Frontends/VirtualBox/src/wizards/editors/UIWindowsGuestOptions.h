@@ -40,9 +40,9 @@ class QComboBox;
 class QLabel;
 class QLineEdit;
 class QSpinBox;
-class UIFilePathSelector;
+class QJsonObject;
 
-/** Optional Windows guest settings shared by both modes of the New Machine wizard. */
+/** Virtual hardware, stable identity and optional Windows guest setup settings. */
 class UIWindowsGuestOptions : public QWidget
 {
     Q_OBJECT;
@@ -68,9 +68,25 @@ public:
     /** Returns the SMBIOS identity settings presented to the guest OS. */
     QWidget *fingerprintSettings() const { return m_pFingerprintGroup; }
 
+    /** Enables guest provisioning controls only for a supported unattended Windows ISO. */
+    void setGuestProvisioningEnabled(bool fEnabled);
+    /** Returns whether guest-side options can be applied by Windows setup. */
+    bool guestProvisioningEnabled() const { return m_fGuestProvisioningEnabled; }
+    /** Regenerates all unique identifiers without changing the hardware models. */
+    void regenerateIdentity();
+    /** Returns whether the virtual cable of adapter 1 is connected. */
+    bool cableConnected() const;
+    /** Returns the selected named network for internal, host-only or NAT Network attachment. */
+    QString networkName() const;
+    /** Populates host-only and NAT Network names from the current host. */
+    void setNetworkNames(const QStringList &hostOnly, const QStringList &natNetworks);
+    /** Serializes reusable settings, excluding unique identifiers and executable scripts. */
+    QByteArray exportProfile() const;
+    /** Validates and imports a profile atomically, generating fresh identifiers on success. */
+    bool importProfile(const QByteArray &data, QString &strError);
     /** Populates the currently available host bridge interfaces. */
     void setBridgedAdapters(const QStringList &names);
-    /** Returns the primary adapter attachment selection, NAT or bridged. */
+    /** Returns attachment: 0 NAT, 1 bridged, 2 internal, 3 host-only, 4 NAT Network, 5 disconnected. */
     int networkMode() const;
     /** Returns the host interface for bridged networking. */
     QString bridgedAdapter() const;
@@ -86,7 +102,7 @@ public:
     int audioController() const;
     /** Returns a selected opt-in guest OS behavior setting. */
     bool option(const QString &strName) const;
-    /** Returns the manually configured SMBIOS values. */
+    /** Returns configured SMBIOS values, including the generated identity defaults. */
     QMap<QString, QString> identityValues() const;
     /** Returns the UTF-8 PowerShell script selected for execution in the guest. */
     QString customScript() const;
@@ -121,6 +137,17 @@ private slots:
     void sltApplyPreset();
 
 private:
+    /** Applies already schema-validated reusable values. */
+    void applyProfileValues(const QJsonObject &values);
+    /** Refreshes the attachment-specific network selector. */
+    void updateNetworkNames();
+    /** Holds whether Windows setup can apply guest-side options. */
+    bool m_fGuestProvisioningEnabled;
+    QCheckBox *m_pCableConnected; /**< Holds the adapter 1 cable state. */
+    QComboBox *m_pNetworkName; /**< Holds the attachment-specific network name. */
+    QStringList m_hostOnlyNetworks; /**< Holds available host-only interfaces. */
+    QStringList m_natNetworks; /**< Holds registered NAT Networks. */
+    QLabel *m_pGuestSettingsHint; /**< Explains guest-side applicability. */
     /** Creates the optional OS, identity, and profile panels. */
     void prepareAdvancedPanels();
     /** Refreshes input validation after settings change. */
@@ -130,14 +157,14 @@ private:
     QLabel *m_pPresetHint; /**< Describes how profiles are applied. */
     QWidget *m_pAntiOSGroup; /**< Holds Windows behavior controls. */
     QWidget *m_pFingerprintGroup; /**< Holds SMBIOS controls. */
-    QComboBox *m_pNetworkMode; /**< Holds NAT or bridge selection. */
+    QComboBox *m_pNetworkMode; /**< Holds the primary adapter attachment selection. */
     QComboBox *m_pBridge; /**< Holds available host bridge interfaces. */
     QComboBox *m_pAdapterType; /**< Holds the virtual NIC model. */
     QCheckBox *m_pSecondaryNat; /**< Enables the second NIC. */
     QLineEdit *m_pSecondaryMac; /**< Holds its optional MAC address. */
     QComboBox *m_pGraphicsController; /**< Holds supported virtual graphics models. */
     QComboBox *m_pAudioController; /**< Holds supported virtual sound models. */
-    UIFilePathSelector *m_pCustomScript; /**< Selects a guest-only provisioning script. */
+    QLineEdit *m_pCustomScript; /**< Selects a guest-only provisioning script. */
     QMap<QString, QCheckBox*> m_options; /**< Holds opt-in OS behavior controls. */
     QMap<QString, QLineEdit*> m_identity; /**< Holds SMBIOS string overrides. */
     QWidget   *m_pNetworkGroup;    /**< Holds the network options. */

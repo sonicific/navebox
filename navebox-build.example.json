@@ -1,5 +1,6 @@
 {
   "local_config": "LocalConfig.release.kmk",
+  "debug_local_config": "LocalConfig.kmk",
   "msvc_root": "C:/Program Files (x86)/Microsoft Visual Studio/18/BuildTools/VC/Tools/MSVC/14.44.35207",
   "windows_sdk_root": "C:/Program Files (x86)/Windows Kits/10",
   "windows_sdk_version": "10.0.22621.0",

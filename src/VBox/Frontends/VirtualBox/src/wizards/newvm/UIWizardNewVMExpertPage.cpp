@@ -682,8 +682,7 @@ bool UIWizardNewVMExpertPage::isComplete() const
     AssertReturn(pWizard, false);
 
     QWidget *pInvalidPanel = 0;
-    const QString strWindowsError = pWizard->isWindowsGuestOptionsAvailable()
-                                  ? m_pWindowsGuestOptions->validationError(&pInvalidPanel) : QString();
+    const QString strWindowsError = m_pWindowsGuestOptions->validationError(&pInvalidPanel);
     if (!strWindowsError.isEmpty())
     {
         int iSection = ExpertToolboxItems_Network;
@@ -799,6 +798,8 @@ bool UIWizardNewVMExpertPage::validatePage()
 {
     UIWizardNewVM *pWizard = wizardWindow<UIWizardNewVM>();
     AssertReturn(pWizard, false);
+    if (!pWizard->checkIdentity())
+        return false;
     bool fResult = UIWizardNewVMNameOSTypeCommon::createMachineFolder(m_pNameAndSystemEditor, wizardWindow<UIWizardNewVM>());
     if (!fResult)
         return false;
@@ -874,12 +875,13 @@ void UIWizardNewVMExpertPage::disableEnableUnattendedRelatedWidgets()
     const UIWizardNewVM *pWizard = wizardWindow<UIWizardNewVM>();
     AssertPtrReturnVoid(pWizard);
     const bool fWindows = pWizard->isWindowsGuestOptionsAvailable();
-    m_pToolBox->setPageEnabled(ExpertToolboxItems_Network, fWindows);
-    m_pToolBox->setPageEnabled(ExpertToolboxItems_Presets, fWindows);
+    m_pToolBox->setPageEnabled(ExpertToolboxItems_Network, true);
+    m_pToolBox->setPageEnabled(ExpertToolboxItems_Presets, true);
     m_pToolBox->setPageEnabled(ExpertToolboxItems_AntiOS, fWindows);
-    m_pToolBox->setPageEnabled(ExpertToolboxItems_Fingerprints, fWindows);
+    m_pToolBox->setPageEnabled(ExpertToolboxItems_Fingerprints, true);
     m_pToolBox->setPageEnabled(ExpertToolboxItems_Windows, fWindows);
-    m_pToolBox->setPageEnabled(ExpertToolboxItems_Graphics, fWindows);
+    m_pToolBox->setPageEnabled(ExpertToolboxItems_Graphics, true);
+    m_pWindowsGuestOptions->setGuestProvisioningEnabled(fWindows);
     m_pToolBox->setPageEnabled(ExpertToolboxItems_Unattended, isUnattendedEnabled());
     bool fUnattendedEnabled = isUnattendedEnabled();
     if (m_pUserNamePasswordGroupBox)
