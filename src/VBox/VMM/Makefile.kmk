@@ -982,7 +982,8 @@ if defined(VBOX_WITH_R0_MODULES) && !defined(VBOX_ONLY_BUILD)
  endif
 
  # yasm versions not knowing about -Wno-segreg-in-64bit (including vanilla 1.3.0) would cause build failure.
- if "$(VBOX_ASTOOL)" != "YASM" || defined("VBOX_YASM_Wno-segreg-in-64bit")
+ # DynamicConfig defines unsupported options as empty, which is not capability support.
+ if "$(VBOX_ASTOOL)" != "YASM" || "$(VBOX_YASM_Wno-segreg-in-64bit)" != ""
   VMMR0_ASFLAGS.amd64 := -Werror
  endif
  VMMR0_ASFLAGS.x86   := -Werror

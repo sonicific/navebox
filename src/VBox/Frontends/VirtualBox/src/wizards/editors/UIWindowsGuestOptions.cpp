@@ -51,6 +51,7 @@
 #include "UIWindowsGuestOptions.h"
 #include "UIWindowsGuestProvisioning.h"
 #include "UINewVMIdentity.h"
+#include "UINewVMFormLayout.h"
 #include <QCoreApplication>
 #include <QFileDialog>
 #include <QMessageBox>
@@ -59,6 +60,7 @@
 #include "KGraphicsControllerType.h"
 #include "KNetworkAdapterType.h"
 #include <iprt/net.h>
+#include <iprt/assert.h>
 
 /** @page pg_ui_windows_guest_options Windows guest configuration panels. */
 
@@ -87,7 +89,7 @@ UIWindowsGuestOptions::UIWindowsGuestOptions(ulong uMaxGuestMonitors, QWidget *p
     , m_pDnsSuffix(new QLineEdit(m_pNetworkGroup))
     , m_pMacAddress(new QLineEdit(m_pNetworkGroup))
     , m_pRegionalGroup(new QWidget(this))
-    , m_pTimeZone(new QComboBox(m_pNetworkGroup))
+    , m_pTimeZone(new QComboBox(m_pRegionalGroup))
     , m_pRegionalFormat(new QComboBox(m_pRegionalGroup))
     , m_pSystemLocale(new QCheckBox(m_pRegionalGroup))
     , m_pGraphicsGroup(new QWidget(this))
@@ -166,7 +168,7 @@ UIWindowsGuestOptions::UIWindowsGuestOptions(ulong uMaxGuestMonitors, QWidget *p
         m_pTimeZone->addItem(strZone, strZone);
     QFormLayout *pRegionalLayout = new QFormLayout(m_pRegionalGroup);
     pRegionalLayout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-    pNetworkLayout->addRow(new QLabel(m_pNetworkGroup), m_pTimeZone);
+    pRegionalLayout->addRow(new QLabel(m_pRegionalGroup), m_pTimeZone);
     m_pRegionalFormat->addItem(QString(), QString());
     /* Offer common Windows culture tags with both a language and a region. */
     static const char * const s_apszFormats[] =
@@ -216,6 +218,9 @@ UIWindowsGuestOptions::UIWindowsGuestOptions(ulong uMaxGuestMonitors, QWidget *p
     connect(m_pGraphics, &QComboBox::currentIndexChanged, this, &UIWindowsGuestOptions::updateValidation);
 
     prepareAdvancedPanels();
+    for (QWidget *pPanel : { m_pPresetGroup, m_pNetworkGroup, m_pRegionalGroup,
+                             m_pGraphicsGroup, m_pAntiOSGroup, m_pFingerprintGroup })
+        UINewVMFormLayout::convert(pPanel);
     regenerateIdentity();
     setGuestProvisioningEnabled(false);
     /* Stable names are also used by the profile serializer and regression tests. */
@@ -251,9 +256,12 @@ void UIWindowsGuestOptions::prepareAdvancedPanels()
                                      << QCoreApplication::translate("UIWizardNewVM", "Network compatibility lab"));
     pProfiles->addRow(QCoreApplication::translate("UIWizardNewVM", "Configuration profile"), m_pPreset);
     QPushButton *pApply = new QPushButton(QCoreApplication::translate("UIWizardNewVM", "Apply selected preset"), m_pPresetGroup);
+    pApply->setIcon(UIIconPool::iconSet(":/refresh_16px.png"));
     pProfiles->addRow(QString(), pApply);
     QPushButton *pExport = new QPushButton(QCoreApplication::translate("UIWizardNewVM", "Save reusable profile..."));
     QPushButton *pImport = new QPushButton(QCoreApplication::translate("UIWizardNewVM", "Load profile with new identity..."));
+    pExport->setIcon(UIIconPool::iconSet(":/edata_save_16px.png"));
+    pImport->setIcon(UIIconPool::iconSet(":/import_16px.png"));
     pProfiles->addRow(pExport);
     pProfiles->addRow(pImport);
     connect(pExport, &QPushButton::clicked, this, [this]
@@ -364,9 +372,11 @@ void UIWindowsGuestOptions::prepareAdvancedPanels()
         connect(pField, &QLineEdit::textChanged, this, &UIWindowsGuestOptions::updateValidation);
     }
     QPushButton *pGenerate = new QPushButton(QCoreApplication::translate("UIWizardNewVM", "Generate new serials, UUID and MACs"), m_pFingerprintGroup);
+    pGenerate->setIcon(UIIconPool::iconSet(":/refresh_16px.png"));
     pIdentity->addRow(QString(), pGenerate);
     connect(pGenerate, &QPushButton::clicked, this, &UIWindowsGuestOptions::regenerateIdentity);
     QPushButton *pDiagnostics = new QPushButton(QCoreApplication::translate("UIWizardNewVM", "Export offline browser diagnostics..."));
+    pDiagnostics->setIcon(UIIconPool::iconSet(":/file_manager_16px.png"));
     pIdentity->addRow(pDiagnostics);
     connect(pDiagnostics, &QPushButton::clicked, this, [this]
     {
@@ -702,8 +712,8 @@ void UIWindowsGuestOptions::sltRetranslateUI()
     m_pValidationError->setVisible(!strError.isEmpty());
     const auto setLabel = [](QWidget *pField, const QString &strText)
     {
-        QFormLayout *pForm = static_cast<QFormLayout*>(pField->parentWidget()->layout());
-        QLabel *pLabel = static_cast<QLabel*>(pForm->labelForField(pField));
+        QLabel *pLabel = UINewVMFormLayout::labelForField(pField);
+        AssertPtrReturnVoid(pLabel);
         pLabel->setText(strText);
         pLabel->setBuddy(pField);
     };

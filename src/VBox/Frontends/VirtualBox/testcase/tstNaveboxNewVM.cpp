@@ -34,11 +34,15 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLineEdit>
+#include <QLayout>
+#include <QLabel>
+#include <QPushButton>
 #include <QScrollArea>
 #include <QSet>
 #include <QTabWidget>
 #include <QUuid>
 #include "UIConverter.h"
+#include "UIAppearance.h"
 #include "UIDesktopWidgetWatchdog.h"
 #include "UITranslationEventListener.h"
 #include "UIWindowsGuestOptions.h"
@@ -210,6 +214,52 @@ static void tstSnapshots()
     }
 }
 
+/** Verifies even field widths and responsive reflow without changing values. */
+static void tstResponsiveForms()
+{
+    RTTestISub("Responsive field widths, narrow layout and action icons");
+    UIWindowsGuestOptions editor(8);
+    const QByteArray profile = editor.exportProfile();
+    for (QPushButton *pButton : editor.findChildren<QPushButton*>())
+        RTTESTI_CHECK(!pButton->icon().isNull());
+    for (QWidget *pPanel : { editor.presetSettings(), editor.networkSettings(), editor.graphicsSettings() })
+    {
+        pPanel->setParent(0);
+        pPanel->show();
+        QApplication::processEvents();
+        for (bool fRtl : { false, true })
+        {
+            pPanel->setLayoutDirection(fRtl ? Qt::RightToLeft : Qt::LeftToRight);
+            for (int iWidth : { 900, 360 })
+            {
+                pPanel->resize(iWidth, pPanel->layout()->heightForWidth(iWidth));
+                pPanel->show();
+                QApplication::processEvents();
+                pPanel->layout()->activate();
+                QSet<int> columns;
+                int iFieldWidth = -1;
+                const auto cells = pPanel->findChildren<QWidget*>(QStringLiteral("newVMFormCell"), Qt::FindDirectChildrenOnly);
+                RTTESTI_CHECK(!cells.isEmpty());
+                for (QWidget *pCell : cells)
+                {
+                    columns.insert(pCell->x());
+                    RTTESTI_CHECK(pCell->width() > 0 && pPanel->rect().contains(pCell->geometry()));
+                    if (iFieldWidth >= 0)
+                        RTTESTI_CHECK(qAbs(iFieldWidth - pCell->width()) <= 1);
+                    iFieldWidth = pCell->width();
+                }
+                RTTESTI_CHECK(columns.size() == (iWidth == 900 ? 2 : 1));
+                for (QLabel *pLabel : pPanel->findChildren<QLabel*>(QString(), Qt::FindDirectChildrenOnly))
+                    if (pLabel->isVisible() && pLabel->wordWrap())
+                        RTTESTI_CHECK(pLabel->height() >= pLabel->heightForWidth(pLabel->width()));
+            }
+        }
+        pPanel->hide();
+        pPanel->setParent(&editor);
+    }
+    RTTESTI_CHECK(editor.exportProfile() == profile);
+}
+
 int main(int argc, char **argv)
 {
     RTTEST hTest;
@@ -222,6 +272,7 @@ int main(int argc, char **argv)
     qputenv("VBOX_DESKTOPWATCHDOGPOLICY_SYNTHTEST", "Disabled");
     QApplication app(argc, argv);
     app.setStyle(QStringLiteral("Fusion"));
+    app.setStyleSheet(UIAppearance::styleSheet(app.palette()));
     const QString strFont = QString::fromLocal8Bit(qgetenv("VBOX_GUI_TEST_FONT"));
     if (!strFont.isEmpty())
     {
@@ -235,6 +286,7 @@ int main(int argc, char **argv)
     UITranslationEventListener::create();
     tstIdentity();
     tstProfiles();
+    tstResponsiveForms();
     tstSnapshots();
     if (qEnvironmentVariableIsSet("VBOX_NEWVM_TEST_REGISTRY"))
         tstNaveboxNewVMRegistry();

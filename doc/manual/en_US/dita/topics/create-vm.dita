@@ -42,6 +42,9 @@
           Blocked or unsupported APIs are reported as unavailable. The page makes no network requests and can save
           its measurements locally as JSON. It cannot verify public IP, DNS, proxy routing or WebRTC network exposure.</p>
         <p>The exact settings available depend on the architecture of the host platform.</p>
+        <p>Customization fields use equal-width columns when there is enough space and stack on narrow
+          windows. Action buttons include icons. Unattended installation is selected by default, becomes
+          available with a supported ISO, and preserves your selection when the media is changed.</p>
       </li>
     </ul>
     <p>Once created, the virtual machine is displayed in the <uicontrol>Machines</uicontrol> list in <ph conkeyref="vbox-conkeyref-phrases/vbox-mgr"/>, with the name that you specify. You can make changes later, in the <uicontrol>Settings</uicontrol> for the VM.</p>

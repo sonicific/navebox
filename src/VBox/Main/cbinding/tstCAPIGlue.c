@@ -191,11 +191,11 @@ static HRESULT EventListenerDemoProcessEvent(IEvent *event)
             printf("OnStateChanged: %s\n", GetStateName(state));
 
             fflush(stdout);
-            if (   state == MachineState_PoweredOff
-                || state == MachineState_Saved
-                || state == MachineState_Teleported
-                || state == MachineState_Aborted
-                || state == MachineState_AbortedSaved
+            if (   state == (enum MachineState)MachineState_PoweredOff
+                || state == (enum MachineState)MachineState_Saved
+                || state == (enum MachineState)MachineState_Teleported
+                || state == (enum MachineState)MachineState_Aborted
+                || state == (enum MachineState)MachineState_AbortedSaved
                )
                 g_fStop = 1;
             break;

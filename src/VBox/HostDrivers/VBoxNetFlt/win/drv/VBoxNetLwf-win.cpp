@@ -1207,7 +1207,7 @@ static NDIS_STATUS vboxNetLwfWinAttach(IN NDIS_HANDLE hFilter, IN NDIS_HANDLE hD
 #endif /* !VBOXNETLWF_SYNC_SEND */
 
 #ifdef VBOXNETLWF_FIXED_SIZE_POOLS
-    for (int i = 0; i < RT_ELEMENTS(g_cbPool); ++i)
+    for (int i = 0; i < (int32_t)RT_ELEMENTS(g_cbPool); ++i)
     {
         /* Allocate buffer pools */
         NET_BUFFER_LIST_POOL_PARAMETERS PoolParams;
@@ -1500,10 +1500,10 @@ static PNET_BUFFER_LIST vboxNetLwfWinSGtoNB(PVBOXNETLWF_MODULE pModule, PINTNETS
     int iPool = 0;
     ULONG cbFrame = VBOXNETLWF_MAX_FRAME_SIZE(pSG->cbTotal);
     /* Let's find the appropriate pool first */
-    for (iPool = 0; iPool < RT_ELEMENTS(g_cbPool); ++iPool)
+    for (iPool = 0; iPool < (int32_t)RT_ELEMENTS(g_cbPool); ++iPool)
         if (cbFrame <= g_cbPool[iPool])
             break;
-    if (iPool >= RT_ELEMENTS(g_cbPool))
+    if (iPool >= (int32_t)RT_ELEMENTS(g_cbPool))
     {
         LogError(("vboxNetLwfWinSGtoNB: frame is too big (%u > %u), drop it.\n", cbFrame, g_cbPool[RT_ELEMENTS(g_cbPool)-1]));
         LogFlow(("<==vboxNetLwfWinSGtoNB: return NULL\n"));

@@ -353,6 +353,11 @@ void UINewVMHardwareContainer::setCPUCount(int iCount)
         m_pVirtualCPUEditor->setValue(iCount);
 }
 
+int UINewVMHardwareContainer::cpuCount() const
+{
+    return m_pVirtualCPUEditor ? m_pVirtualCPUEditor->value() : 1;
+}
+
 void UINewVMHardwareContainer::setEFIEnabled(bool fEnabled)
 {
     if (m_pEFICheckBox)

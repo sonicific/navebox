@@ -458,11 +458,10 @@ void UIWizardNewVMExpertPage::setOSTypeDependedValues()
         }
 
         /* Initialize CPU count:*/
-        int iCPUCount = gpGlobalSession->guestOSTypeManager().getRecommendedCPUCount(strTypeId);
         if (!m_userModifiedParameters.contains("CPUCount"))
         {
-            m_pHardwareWidgetContainer->setCPUCount(iCPUCount);
-            pWizard->setCPUCount(iCPUCount);
+            m_pHardwareWidgetContainer->setCPUCount(4);
+            pWizard->setCPUCount(m_pHardwareWidgetContainer->cpuCount());
         }
         m_pHardwareWidgetContainer->blockSignals(false);
     }
@@ -1216,7 +1215,7 @@ QWidget *UIWizardNewVMExpertPage::createNameOSTypeWidgets()
     if (m_pUnattendedCheckBox)
     {
         m_pNameAndSystemLayout->addWidget(m_pUnattendedCheckBox, 1, 1);
-        m_pUnattendedCheckBox->setChecked(false);
+        m_pUnattendedCheckBox->setChecked(true);
     }
     return pContainerWidget;
 }

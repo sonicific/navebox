@@ -107,6 +107,23 @@ builds skip WiX file checks. Packaging remains release-only. Close running
 apps and VMs using an output tree before rebuilding it; launch commands
 preserve the caller's `VBOX_USER_HOME` and do not register COM or drivers.
 
+The 2026-11-13 development repair was verified with the full `make dev`
+build/deploy/launch pipeline, including a repeat run. Typed bounds and alignment
+expressions fix MSVC warnings promoted to errors in Runtime, utilities, C API
+tests and driver targets. Public Qt headers are classified as external for
+modern MSVC while VBox source warnings stay strict. The YASM ring-0 check now
+tests the value of its probed capability; an empty DynamicConfig entry does not
+indicate support for `-Wno-segreg-in-64bit`. No assembler or fetched SDK is edited.
+Unchanged plugins/translations are not rewritten during deployment. Windows
+launches explicitly show the app even when the build shell is hidden.
+
+Debug/release GUI, profile/identity and responsive form tests passed at 100%
+and 200% scale, as did the packaging/build helper checks and GPT/BSD raw-image
+DVM checks. Native inspection confirmed the checked unattended preference,
+four-CPU default, grid controls and compact About dialog. Driver loading,
+physical USB passthrough and network-driver runtime still require clean-host
+qualification. The build repairs make no public API or XIDL change.
+
 On this development machine, `navebox-build.local.json` points to the existing
 machine-local release profile and toolchains. For a new checkout:
 

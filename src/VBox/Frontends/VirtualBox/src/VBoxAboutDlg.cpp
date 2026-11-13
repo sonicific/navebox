@@ -43,6 +43,7 @@
 #include "QIDialogButtonBox.h"
 #include "UIAppearance.h"
 #include "UIBranding.h"
+#include "UIIconPool.h"
 #include "UIDesktopWidgetWatchdog.h"
 #include "UITranslationEventListener.h"
 #include "VBoxAboutDlg.h"
@@ -157,7 +158,7 @@ protected:
 /** Draws the four pillar glyphs and the two support symbols. */
 static QPixmap uiAboutBadge(int iBadge, qreal fDpr)
 {
-    const int iSize = iBadge < 4 ? 34 : 30;
+    const int iSize = iBadge < 4 ? 34 : 24;
     QPixmap pixmap(qRound(iSize * fDpr), qRound(iSize * fDpr));
     pixmap.setDevicePixelRatio(fDpr);
     pixmap.fill(Qt::transparent);
@@ -223,24 +224,6 @@ static QPixmap uiAboutBadge(int iBadge, qreal fDpr)
     return pixmap;
 }
 
-/** Adds a support card with a leading icon and returns its text column. */
-static QVBoxLayout *uiAboutSupportCard(QWidget *pParent, QHBoxLayout *pCards, int iBadge, int iStretch, qreal fDpr)
-{
-    QFrame *pCard = new QFrame(pParent);
-    pCard->setObjectName(QStringLiteral("aboutSupport"));
-    QHBoxLayout *pLayout = new QHBoxLayout(pCard);
-    pLayout->setContentsMargins(13, 10, 13, 10);
-    pLayout->setSpacing(10);
-    QLabel *pBadge = new QLabel(pCard);
-    pBadge->setPixmap(uiAboutBadge(iBadge, fDpr));
-    pLayout->addWidget(pBadge, 0, Qt::AlignTop);
-    QVBoxLayout *pText = new QVBoxLayout;
-    pText->setSpacing(3);
-    pLayout->addLayout(pText, 1);
-    pCards->addWidget(pCard, iStretch);
-    return pText;
-}
-
 VBoxAboutDlg::VBoxAboutDlg(QWidget *pParent /* = 0 */, const QString &strVersion /* = QString() */)
 #ifdef VBOX_WS_MAC
     : QDialog(0)
@@ -252,7 +235,6 @@ VBoxAboutDlg::VBoxAboutDlg(QWidget *pParent /* = 0 */, const QString &strVersion
     , m_fPolished(false)
     , m_strVersion(strVersion.isEmpty() ? QString::fromLatin1(RTBldCfgVersion()) : strVersion)
     , m_pVersion(0)
-    , m_pAttributionHeading(0)
     , m_pAttribution(0)
     , m_apPillarTitles{0, 0, 0, 0}
     , m_apPillarDescriptions{0, 0, 0, 0}
@@ -290,8 +272,7 @@ void VBoxAboutDlg::sltRetranslateUI()
 {
     setWindowTitle(QStringLiteral("%1 - %2").arg(tr("About"), UIBranding::name()));
     if (m_pVersion)
-        m_pVersion->setText(tr("Version %1 | Qt %2 (%3)")
-                            .arg(m_strVersion, QString::fromLatin1(qVersion()), QGuiApplication::platformName()));
+        m_pVersion->setText(tr("Version %1").arg(m_strVersion));
     const QStringList titles = QStringList() << tr("Network of Worlds") << tr("Architecture")
                                             << tr("Virtualization") << tr("Efficiency");
     const QStringList descriptions = QStringList()
@@ -309,8 +290,8 @@ void VBoxAboutDlg::sltRetranslateUI()
     if (m_pContactHeading)
         m_pContactHeading->setText(tr("Contact"));
     if (m_pEmail)
-        m_pEmail->setText(QStringLiteral("<a style=\"color:%2\" href=\"mailto:%1\">%1</a>")
-                         .arg(UIBranding::email().toHtmlEscaped(), uiAboutLinkColor(palette())));
+        m_pEmail->setText(QStringLiteral("<b>%1</b> &nbsp;&middot;&nbsp; <a style=\"color:%3\" href=\"mailto:%2\">%2</a>")
+                         .arg(UIBranding::author().toHtmlEscaped(), UIBranding::email().toHtmlEscaped(), uiAboutLinkColor(palette())));
     if (m_pCopyBuildInformation)
         m_pCopyBuildInformation->setText(tr("Copy Build Information"));
     if (m_pBuildInformation)
@@ -326,10 +307,9 @@ void VBoxAboutDlg::sltRetranslateUI()
         m_pBuildInformation->setText(strBuildStatus.isEmpty() ? strBuildDetails
                                                             : strBuildStatus + QStringLiteral("  \u00b7  ") + strBuildDetails);
     }
-    if (m_pAttributionHeading)
-        m_pAttributionHeading->setText(tr("Built on the VirtualBox open-source platform."));
     if (m_pAttribution)
-        m_pAttribution->setText(QStringLiteral("Copyright &copy; 2004-" VBOX_C_YEAR " " VBOX_VENDOR ".<br/>")
+        m_pAttribution->setText(QStringLiteral("<b>%1</b> &nbsp;&middot;&nbsp; Copyright &copy; 2004-" VBOX_C_YEAR " " VBOX_VENDOR ". &nbsp;&middot;&nbsp; ")
+                                .arg(tr("Built on the VirtualBox open-source platform.").toHtmlEscaped())
                                 + tr("Distributed under the <a style=\"color:%1\" "
                                      "href=\"https://www.gnu.org/licenses/gpl-3.0.html\">"
                                      "GNU General Public License version 3</a>.").arg(uiAboutLinkColor(palette())));
@@ -401,7 +381,7 @@ void VBoxAboutDlg::updateAppearance()
         "QFrame#naveboxAboutHero QLabel { color: #ffffff; }"
         "QFrame#naveboxAboutHero QLabel#naveboxSlogan { color: #dbe9ff; }"
         "QFrame#naveboxAboutHero QLabel#naveboxVersion {"
-        " background: rgba(219,235,255,45); border-radius: 11px; }"
+        " background: rgba(219,235,255,45); border-radius: 8px; }"
         "QFrame#naveboxAboutHero QFrame#aboutDivider { background: #a9c9ff; }"
         "QDialog#naveboxAboutDialog QLabel[aboutSecondary=\"true\"] { color: %3; }"
         "QFrame#aboutPillar { background: %4; border: 1px solid %5; border-radius: 13px; }"
@@ -427,30 +407,30 @@ void VBoxAboutDlg::prepareHero(QWidget *pPage, QVBoxLayout *pLayout)
     QFrame *pHero = new UIAboutHero(pPage);
     pHero->setObjectName("naveboxAboutHero");
     QHBoxLayout *pHeroLayout = new QHBoxLayout(pHero);
-    pHeroLayout->setContentsMargins(22, 16, 22, 16);
-    pHeroLayout->setSpacing(17);
+    pHeroLayout->setContentsMargins(20, 12, 20, 12);
+    pHeroLayout->setSpacing(14);
     QLabel *pLogo = new QLabel(pHero);
     pLogo->setObjectName(QStringLiteral("naveboxAboutLogo"));
     const qreal dRatio = gpDesktop->devicePixelRatio(this);
-    pLogo->setPixmap(UIBranding::icon().pixmap(QSize(76, 76), dRatio));
+    pLogo->setPixmap(UIBranding::icon().pixmap(QSize(64, 64), dRatio));
     pLogo->setAccessibleName(UIBranding::name());
     pHeroLayout->addWidget(pLogo, 0, Qt::AlignVCenter);
     QFrame *pDivider = new QFrame(pHero);
     pDivider->setObjectName(QStringLiteral("aboutDivider"));
-    pDivider->setFixedSize(1, 64);
+    pDivider->setFixedSize(1, 54);
     pHeroLayout->addWidget(pDivider, 0, Qt::AlignVCenter);
     QVBoxLayout *pIdentity = new QVBoxLayout;
-    pIdentity->setSpacing(4);
-    pIdentity->addWidget(uiAboutLabel(UIBranding::name(), pHero, 23, true));
+    pIdentity->setSpacing(3);
+    pIdentity->addWidget(uiAboutLabel(UIBranding::name(), pHero, 17, true));
     QLabel *pSlogan = uiAboutLabel(UIBranding::slogan(), pHero);
     pSlogan->setObjectName("naveboxSlogan");
     pSlogan->setWordWrap(false);
     pIdentity->addWidget(pSlogan);
-    m_pVersion = uiAboutLabel(QString(), pHero, 0, true);
+    m_pVersion = uiAboutLabel(QString(), pHero, -1);
     m_pVersion->setObjectName("naveboxVersion");
     m_pVersion->setWordWrap(false);
     m_pVersion->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
-    m_pVersion->setMargin(5);
+    m_pVersion->setMargin(3);
     pIdentity->addWidget(m_pVersion);
     pHeroLayout->addLayout(pIdentity);
     pHeroLayout->addStretch(1);
@@ -490,30 +470,39 @@ void VBoxAboutDlg::prepareOverview(QWidget *pPage, QVBoxLayout *pLayout)
 
 void VBoxAboutDlg::prepareSupport(QWidget *pPage, QVBoxLayout *pLayout)
 {
-    QHBoxLayout *pDetails = new QHBoxLayout;
-    pDetails->setSpacing(10);
+    QFrame *pDetails = new QFrame(pPage);
+    pDetails->setObjectName(QStringLiteral("aboutSupport"));
+    QVBoxLayout *pDetailsLayout = new QVBoxLayout(pDetails);
+    pDetailsLayout->setContentsMargins(13, 11, 13, 11);
+    pDetailsLayout->setSpacing(10);
     const qreal fDpr = gpDesktop->devicePixelRatio(this);
-    QVBoxLayout *pContact = uiAboutSupportCard(pPage, pDetails, 4, 2, fDpr);
-    QWidget *pContactCard = pContact->parentWidget();
-    m_pContactHeading = uiAboutLabel(QString(), pContactCard, -1, true);
+    const auto addLine = [pDetails, pDetailsLayout, fDpr](int iBadge)
+    {
+        QHBoxLayout *pLine = new QHBoxLayout;
+        pLine->setSpacing(10);
+        QLabel *pBadge = new QLabel(pDetails);
+        pBadge->setPixmap(uiAboutBadge(iBadge, fDpr));
+        pLine->addWidget(pBadge, 0, Qt::AlignVCenter);
+        pDetailsLayout->addLayout(pLine);
+        return pLine;
+    };
+    QHBoxLayout *pContact = addLine(4);
+    m_pContactHeading = uiAboutLabel(QString(), pDetails, -1, true);
+    m_pContactHeading->setWordWrap(false);
     m_pContactHeading->setProperty("aboutSecondary", true);
     pContact->addWidget(m_pContactHeading);
-    pContact->addWidget(uiAboutLabel(UIBranding::author(), pContactCard, 1, true));
-    m_pEmail = uiAboutLabel(QString(), pContactCard);
+    m_pEmail = uiAboutLabel(QString(), pDetails);
+    m_pEmail->setObjectName(QStringLiteral("aboutContact"));
     uiAboutEnableLinks(m_pEmail);
-    pContact->addWidget(m_pEmail);
-    pContact->addStretch();
+    pContact->addWidget(m_pEmail, 1);
 
-    QVBoxLayout *pCredits = uiAboutSupportCard(pPage, pDetails, 5, 3, fDpr);
-    QWidget *pCreditsCard = pCredits->parentWidget();
-    m_pAttributionHeading = uiAboutLabel(QString(), pCreditsCard, 1, true);
-    pCredits->addWidget(m_pAttributionHeading);
-    m_pAttribution = uiAboutLabel(QString(), pCreditsCard);
+    QHBoxLayout *pCredits = addLine(5);
+    m_pAttribution = uiAboutLabel(QString(), pDetails, -1);
+    m_pAttribution->setObjectName(QStringLiteral("aboutAttribution"));
     m_pAttribution->setProperty("aboutSecondary", true);
     uiAboutEnableLinks(m_pAttribution);
-    pCredits->addWidget(m_pAttribution);
-    pCredits->addStretch();
-    pLayout->addLayout(pDetails);
+    pCredits->addWidget(m_pAttribution, 1);
+    pLayout->addWidget(pDetails);
 
     m_pBuildInformation = uiAboutLabel(QString(), pPage, -1);
     m_pBuildInformation->setProperty("aboutSecondary", true);
@@ -524,8 +513,10 @@ void VBoxAboutDlg::prepareSupport(QWidget *pPage, QVBoxLayout *pLayout)
 void VBoxAboutDlg::prepareActions(QVBoxLayout *pLayout)
 {
     QIDialogButtonBox *pButtonBox = new QIDialogButtonBox(QDialogButtonBox::Close, Qt::Horizontal, this);
+    pButtonBox->button(QDialogButtonBox::Close)->setIcon(UIIconPool::iconSet(":/close_16px.png"));
     pButtonBox->button(QDialogButtonBox::Close)->setObjectName(QStringLiteral("aboutClose"));
     m_pCopyBuildInformation = pButtonBox->addButton(QString(), QDialogButtonBox::ActionRole);
+    m_pCopyBuildInformation->setIcon(UIIconPool::iconSet(":/file_manager_copy_16px.png"));
     m_pCopyBuildInformation->setObjectName("copyBuildInformationButton");
     m_pCopyBuildInformation->setAutoDefault(false);
     connect(m_pCopyBuildInformation, &QPushButton::clicked, this, &VBoxAboutDlg::sltCopyBuildInformation);

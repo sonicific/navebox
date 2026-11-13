@@ -1407,7 +1407,7 @@ static VBOXSTRICTRC gicDistReadIntrConfigReg(PCGICDEV pGicDev, uint16_t idxReg, 
     Assert(pGicDev->fAffRouting);
     if (idxReg >= 2)
     {
-        Assert(idxReg / 2 < RT_ELEMENTS(pGicDev->IntrConfig.au32));
+        Assert(idxReg / 2U < RT_ELEMENTS(pGicDev->IntrConfig.au32));
         uint64_t const bmIntrConfig = gicUnpackAltBits(pGicDev->IntrConfig.au32[idxReg / 2]);
         *puValue = bmIntrConfig >> (32 * (idxReg % 2));
         LogFlowFunc(("idxReg=%#x read %#x\n", idxReg, *puValue));
@@ -1433,7 +1433,7 @@ static VBOXSTRICTRC gicDistWriteIntrConfigReg(PGICDEV pGicDev, uint16_t idxReg, 
     if (idxReg >= 2)
     {
         /* Only the lower or higher 16-bits of the 32-bits should be updated, retaining other bits. */
-        Assert(idxReg / 2 < RT_ELEMENTS(pGicDev->IntrConfig.au32));
+        Assert(idxReg / 2U < RT_ELEMENTS(pGicDev->IntrConfig.au32));
         static uint32_t const s_afRetainMasks[] = { 0xffff0000, 0x0000ffff };
         uint8_t const  idxUpdate = idxReg % 2;
         uint32_t const fUpdate   = gicPackAltBits(uValue & 0xaaaaaaaa) << (16 * idxUpdate);
@@ -1773,7 +1773,7 @@ static VBOXSTRICTRC gicReDistReadIntrConfigReg(PCGICDEV pGicDev, PGICCPU pGicCpu
 {
     /* When affinity routing is disabled, reads return 0. */
     Assert(pGicDev->fAffRouting); RT_NOREF(pGicDev);
-    Assert(idxReg / 2 < RT_ELEMENTS(pGicCpu->bmIntrConfig));
+    Assert(idxReg / 2U < RT_ELEMENTS(pGicCpu->bmIntrConfig));
     uint64_t const bmIntrConfig = gicUnpackAltBits(pGicCpu->bmIntrConfig[idxReg / 2]);
     *puValue = bmIntrConfig >> (32 * (idxReg % 2));
 
@@ -1804,7 +1804,7 @@ static VBOXSTRICTRC gicReDistWriteIntrConfigReg(PVMCPUCC pVCpu, uint16_t idxReg,
     if (idxReg > 0)
     {
         /* Only the lower or higher 16-bits of the 32-bits should be updated, retaining other bits. */
-        Assert(idxReg / 2 < RT_ELEMENTS(pGicCpu->bmIntrConfig));
+        Assert(idxReg / 2U < RT_ELEMENTS(pGicCpu->bmIntrConfig));
         static uint32_t const s_afRetainMasks[] = { 0xffff0000, 0x0000ffff };
         uint8_t const  idxUpdate          = idxReg % 2;
         uint32_t const fUpdate            = gicPackAltBits(uValue & 0xaaaaaaaa) << (16 * idxUpdate);

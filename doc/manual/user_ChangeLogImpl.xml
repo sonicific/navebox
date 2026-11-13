@@ -80,6 +80,14 @@ Rules for adding a changelog entry to make them look more uniform:
     <itemizedlist>
 
       <listitem>
+        <para>Navebox GUI: Enabled the unattended installation preference by
+          default, selected four CPUs within host limits, added action icons and
+          responsive creation forms, and compacted About with unified contact
+          and attribution rows. Fixed Windows development build diagnostics and
+          avoided rewriting unchanged runtime plugins</para>
+      </listitem>
+
+      <listitem>
         <para>Navebox GUI: Added stable per-machine UUID, serial and MAC defaults,
           registered identity collision checks, reusable customization profiles
           with fresh identities, additional SMBIOS fields and network modes,

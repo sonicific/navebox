@@ -35,6 +35,7 @@
 #include <QFile>
 #include <QFontDatabase>
 #include <QFontMetrics>
+#include <QFrame>
 #include <QLabel>
 #include <QPointer>
 #include <QPixmap>
@@ -174,6 +175,9 @@ static void tstAbout()
     QPushButton *pCopy = dialog.findChild<QPushButton*>(QStringLiteral("copyBuildInformationButton"));
     RTTESTI_CHECK(pScroll && pCopy);
     RTTESTI_CHECK(dialog.findChildren<QTabWidget*>().isEmpty());
+    RTTESTI_CHECK(dialog.findChildren<QFrame*>(QStringLiteral("aboutSupport")).size() == 1);
+    for (QPushButton *pButton : dialog.findChildren<QPushButton*>())
+        RTTESTI_CHECK(!pButton->icon().isNull());
     RTTESTI_CHECK(!tstFindLabel(dialog, QStringLiteral("NAVE - The Virtualization Architecture")));
     RTTESTI_CHECK(!tstFindLabel(dialog, QStringLiteral("FOUR PILLARS. ONE VIRTUAL WORLD.")));
     if (!pScroll || !pCopy)
@@ -187,9 +191,7 @@ static void tstAbout()
         << QStringLiteral("Create, run and manage multiple systems on one computer.")
         << QStringLiteral("Stay in control of compute, memory and storage resources.")
         << QStringLiteral("Contact")
-        << QStringLiteral("Built on the VirtualBox open-source platform.")
-        << QStringLiteral("Version 7.2.97-test | Qt %1 (%2)")
-            .arg(QString::fromLatin1(qVersion()), QGuiApplication::platformName());
+        << QStringLiteral("Version 7.2.97-test");
     QList<QPointer<QLabel> > labels;
     foreach (const QString &strMessage, messages)
     {
@@ -210,6 +212,8 @@ static void tstAbout()
         if (labels.at(i))
             RTTESTI_CHECK(labels.at(i)->text() == QStringLiteral("Translated: ") + messages.at(i));
     }
+    QLabel *pAttribution = dialog.findChild<QLabel*>(QStringLiteral("aboutAttribution"));
+    RTTESTI_CHECK(pAttribution && pAttribution->text().contains(QStringLiteral("Translated: Built on the VirtualBox open-source platform.")));
     RTTESTI_CHECK(qApp->removeTranslator(&translator));
     QApplication::processEvents();
     QApplication::processEvents();
@@ -515,10 +519,16 @@ static void tstAboutSnapshots()
         RTTESTI_CHECK(QFontMetrics(dialog.font()).inFont(QChar('N')));
         dialog.show();
         QApplication::processEvents();
+        QApplication::processEvents();
         const QLabel *pVersion = dialog.findChild<QLabel*>(QStringLiteral("naveboxVersion"));
         const QLabel *pLogo = dialog.findChild<QLabel*>(QStringLiteral("naveboxAboutLogo"));
         RTTESTI_CHECK(pVersion && pVersion->rect().contains(QRect(QPoint(), pVersion->sizeHint())));
         RTTESTI_CHECK(pLogo && pVersion && qAbs(pVersion->x() - pLogo->geometry().right()) < 50);
+        QWidget *pHero = dialog.findChild<QWidget*>(QStringLiteral("naveboxAboutHero"));
+        RTTESTI_CHECK(pHero);
+        if (pHero)
+            for (QLabel *pLabel : pHero->findChildren<QLabel*>(QString(), Qt::FindDirectChildrenOnly))
+                RTTESTI_CHECK(pHero->rect().contains(pLabel->geometry()));
         const QString strName = fDark ? QStringLiteral("about-dark.png") : QStringLiteral("about-light.png");
         RTTESTI_CHECK(dialog.grab().save(directory.filePath(strName)));
     }

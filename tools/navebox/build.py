@@ -53,6 +53,13 @@ def run_logged(command, name, work, env):
         raise RuntimeError(f'{name} failed with exit {code}. See {logfile}')
 
 
+def stage_runtime_file(source, target):
+    """Leave identical runtime files untouched, including DLLs loaded by an open app."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if not target.is_file() or source.read_bytes() != target.read_bytes():
+        shutil.copy2(source, target)
+
+
 def stage_qt(data, binary, work, env, build_type='release'):
     """Stage runtime/plugins without registering components or installing anything."""
     qt = data['qt_root']
@@ -65,11 +72,10 @@ def stage_qt(data, binary, work, env, build_type='release'):
                'networkinformation/qnetworklistmanager.dll')
     for name in plugins:
         target = binary / name
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(qt / 'plugins' / name, target)
+        stage_runtime_file(qt / 'plugins' / name, target)
     (binary / 'nls').mkdir(exist_ok=True)
     for source in (qt / 'translations').glob('qt_*.qm'):
-        shutil.copy2(source, binary / 'nls' / source.name)
+        stage_runtime_file(source, binary / 'nls' / source.name)
 
 
 def main(argv=None):

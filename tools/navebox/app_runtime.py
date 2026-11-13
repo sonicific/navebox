@@ -40,6 +40,11 @@ def launch_app(root, build_type):
                          + '\n'.join(missing))
     env = os.environ.copy()
     env['PATH'] = str(binary) + os.pathsep + env.get('PATH', '')
-    process = subprocess.Popen([str(binary / 'Navebox.exe')], cwd=binary, env=env)
+    startup = None
+    if os.name == 'nt':
+        startup = subprocess.STARTUPINFO()
+        startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        startup.wShowWindow = 1  # SW_SHOWNORMAL, including when the build shell is hidden.
+    process = subprocess.Popen([str(binary / 'Navebox.exe')], cwd=binary, env=env, startupinfo=startup)
     print(f'Started Navebox {build_type} (PID {process.pid}): {binary / "Navebox.exe"}')
     return 0

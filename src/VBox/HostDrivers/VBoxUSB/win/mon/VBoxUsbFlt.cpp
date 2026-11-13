@@ -711,7 +711,7 @@ static NTSTATUS vboxUsbFltDevPopulate(PVBOXUSBFLT_DEVICE pDevice, PDEVICE_OBJECT
             /* The last non-zero port number is the one we're looking for. It might be on the
              * root hub directly, or on some downstream hub.
              */
-            for (int i = 0; i < RT_ELEMENTS(TopoAddr.HubPortNumber) + 1; ++i) {
+            for (size_t i = 0; i < RT_ELEMENTS(TopoAddr.HubPortNumber) + 1; ++i) {
                 if (*pPort)
                     port = *pPort;
                 pPort++;

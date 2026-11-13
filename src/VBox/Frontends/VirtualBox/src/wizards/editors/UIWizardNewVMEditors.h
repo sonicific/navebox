@@ -176,6 +176,8 @@ public:
       * @{ */
         void setMemorySize(int iSize);
         void setCPUCount(int iCount);
+        /** Returns the CPU count after clamping to the editor's supported range. */
+        int cpuCount() const;
         void setEFIEnabled(bool fEnabled);
     /** @} */
 

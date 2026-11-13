@@ -14,7 +14,9 @@
         <p>Always ensure that the host OS has enough RAM remaining. If insufficient RAM remains, the system might excessively swap memory to the hard disk, which will effectively bring the host system to a standstill.</p>
       </li>
       <li>
-        <p>For <uicontrol>Processors</uicontrol>, select the number of virtual processors to assign to the VM. Do not assign more than half of the total processor threads from the host machine.</p>
+        <p>For <uicontrol>Processors</uicontrol>, select the number of virtual processors to assign to the VM.
+          The default is four, limited to the supported host range. Changing the OS choice preserves a CPU
+          count you have explicitly edited. Do not assign more than half of the total processor threads from the host machine.</p>
       </li>
       <li><p>Choose the <uicontrol>Disk Size</uicontrol> for a new, dynamically allocated, virtual hard disk image to be created in the VM folder.</p> For other options when allocating virtual storage, see <xref href="storage.dita"/>.
         <p>For BIOS VMs with a new hard disk, the hard disk is tried before the DVD.

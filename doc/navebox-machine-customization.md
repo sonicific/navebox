@@ -10,6 +10,15 @@ DNS, proxy, locale, Windows policies and PowerShell remain available only for
 supported unattended Windows 10/11 installation. Disabled guest options cannot
 produce a post-install command.
 
+The unattended preference starts checked and is retained while choosing media;
+execution still requires a supported ISO. New machines default to four CPUs,
+clamped to the host editor's range, and keep an explicitly edited count when the
+OS selection changes. Customization forms use equal-width columns, stack on
+narrow windows, and preserve RTL order. Time zone now lives with regional
+settings in the Windows panel. Creation actions include icons. About uses a
+smaller hero/version badge and one contact/attribution surface, with name and
+email on the same row.
+
 ## Stable, distinct identities
 
 Opening a new wizard generates a system UUID, system/motherboard/chassis
@@ -90,7 +99,7 @@ Validated on the Windows x64 development host on 2026-11-13:
 | New VM editor/profile tests at 100% and 200% scale, both builds | Passed |
 | BIOS/EFI identity/network helper and registry integration, both builds | Passed |
 | Existing `tstNaveboxGui`, both builds | Passed |
-| Existing build-command Python tests | 15 passed |
+| Existing build-command Python tests | 17 passed |
 | 18 DMI keys versus both firmware allowlists; changed XML parsing | Passed |
 | Offline HTML in isolated headless Edge, Canvas/WebGL report generation | Passed |
 | `git diff --check` | Passed |

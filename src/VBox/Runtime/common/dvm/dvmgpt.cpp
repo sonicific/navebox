@@ -310,7 +310,8 @@ static DECLCALLBACK(int) rtDvmFmtGptOpen(PCRTDVMDISK pDisk, PRTDVMFMT phVolMgrFm
              */
             if ((pThis->HdrRev1.cbPartitionEntry == sizeof(GPTENTRY)) && (pThis->HdrRev1.cPartitionEntries <= 1024))
             {
-                size_t cbAlignedGptEntries = RT_ALIGN_Z(pThis->HdrRev1.cPartitionEntries * pThis->HdrRev1.cbPartitionEntry, pDisk->cbSector);
+                size_t cbAlignedGptEntries = RT_ALIGN_Z(pThis->HdrRev1.cPartitionEntries * pThis->HdrRev1.cbPartitionEntry,
+                                                       (size_t)pDisk->cbSector);
                 pThis->paGptEntries = (PGPTENTRY)RTMemAllocZ(cbAlignedGptEntries);
                 if (pThis->paGptEntries)
                 {
@@ -620,7 +621,7 @@ static DECLCALLBACK(int) rtDvmFmtGptVolumeQueryTableLocation(RTDVMVOLUMEFMT hVol
     PRTDVMFMTINTERNAL pVolMgr = pVol->pVolMgr;
     *poffTable = RTDVM_GPT_LBA2BYTE(1, pVolMgr->pDisk);
     *pcbTable  = RTDVM_GPT_LBA2BYTE(pVolMgr->HdrRev1.u64LbaPartitionEntries, pVolMgr->pDisk)
-               + RT_ALIGN_Z(pVolMgr->HdrRev1.cPartitionEntries * pVolMgr->HdrRev1.cbPartitionEntry, pVolMgr->pDisk->cbSector)
+               + RT_ALIGN_64(pVolMgr->HdrRev1.cPartitionEntries * pVolMgr->HdrRev1.cbPartitionEntry, pVolMgr->pDisk->cbSector)
                - *poffTable;
     return VINF_SUCCESS;
 }

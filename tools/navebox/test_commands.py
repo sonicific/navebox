@@ -90,6 +90,22 @@ class CommandTests(unittest.TestCase):
         deployment.assert_not_called()
         launch.assert_not_called()
 
+    def test_unchanged_runtime_is_not_rewritten(self):
+        source, target = self.root / 'plugin-source.dll', self.root / 'plugin-target.dll'
+        source.write_bytes(b'current runtime')
+        target.write_bytes(source.read_bytes())
+        with patch.object(build.shutil, 'copy2') as copy:
+            build.stage_runtime_file(source, target)
+        copy.assert_not_called()
+
+    def test_changed_runtime_with_same_size_is_replaced(self):
+        source, target = self.root / 'plugin-source.dll', self.root / 'nested/plugin-target.dll'
+        source.write_bytes(b'version2')
+        target.parent.mkdir()
+        target.write_bytes(b'version1')
+        build.stage_runtime_file(source, target)
+        self.assertEqual(target.read_bytes(), source.read_bytes())
+
     def test_run_does_not_load_sdk_configuration(self):
         with patch.object(build, 'load_settings') as settings, \
                 patch.object(build, 'launch_app', return_value=0) as launch:
@@ -125,6 +141,9 @@ class CommandTests(unittest.TestCase):
             self.assertEqual(keywords['env']['VBOX_USER_HOME'], 'private profile')
             self.assertEqual(keywords['env']['PATH'], str(binary) + os.pathsep + 'original tools')
             self.assertEqual(os.environ['PATH'], 'original tools')
+            if os.name == 'nt':
+                self.assertTrue(keywords['startupinfo'].dwFlags & subprocess.STARTF_USESHOWWINDOW)
+                self.assertEqual(keywords['startupinfo'].wShowWindow, 1)
             self.assertNotIn('shell', keywords)
 
 

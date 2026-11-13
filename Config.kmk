@@ -8349,6 +8349,10 @@ ifdef VBOX_WITH_QTGUI
    #   -wd4668: qnumeric.h(88): warning C4668: 'Q_CC_GNU' is not defined as a preprocessor macro, replacing with '0' for '#if/#elif'
    TEMPLATE_VBoxQtGuiExe_CXXFLAGS += -wd4668
   endif
+  if "$(VBOX_VCC_TOOL_STEM)" >= "VCC143"
+   # Public Qt headers are external code; keep strict diagnostics for VBox sources.
+   TEMPLATE_VBoxQtGuiExe_CXXFLAGS += -external:I"$(PATH_SDK_QT6)/include" -external:W0
+  endif
 
   if "$(VBOX_VCC_TOOL_STEM)" >= "VCC120"
    TEMPLATE_VBoxQtGuiExe_CXXFLAGS += -Gw

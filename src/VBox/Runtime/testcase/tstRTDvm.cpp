@@ -112,6 +112,14 @@ static int tstRTDvmVolume(RTTEST hTest, RTVFSFILE hVfsDisk, unsigned cNesting)
                       fVolFlags & DVMVOLUME_FLAGS_ACTIVE ? "Active" : "",
                       fVolFlags & DVMVOLUME_F_CONTIGUOUS ? "Contiguous" : "");
 
+        /* Table locations must include sector padding without extending past the backing disk. */
+        uint64_t offTable = 0;
+        uint64_t cbTable = 0;
+        uint64_t cbDisk = 0;
+        RTTESTI_CHECK_RC(RTDvmVolumeQueryTableLocation(hVol, &offTable, &cbTable), VINF_SUCCESS);
+        RTTESTI_CHECK_RC(RTVfsFileQuerySize(hVfsDisk, &cbDisk), VINF_SUCCESS);
+        RTTESTI_CHECK(cbTable > 0 && offTable <= cbDisk && cbTable <= cbDisk - offTable);
+
         rc = RTDvmVolumeQueryName(hVol, &pszVolName);
         if (RT_SUCCESS(rc))
         {

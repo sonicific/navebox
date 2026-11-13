@@ -98,8 +98,6 @@ private:
 
     /** Holds the product version in the header. */
     QLabel      *m_pVersion;
-    /** Holds the heading of the upstream credits card. */
-    QLabel      *m_pAttributionHeading;
     /** Holds the upstream attribution and license link. */
     QLabel      *m_pAttribution;
     /** Holds the translated pillar titles. */

@@ -87,7 +87,7 @@ void BugReportNetworkAdaptersWin::printCharteristics(DWORD dwChars)
     };
     bool fPrintDelim = false;
 
-    for (int i = 0; i < RT_ELEMENTS(cMap); ++i)
+    for (size_t i = 0; i < RT_ELEMENTS(cMap); ++i)
     {
         if (dwChars & cMap[i].dwChar)
         {

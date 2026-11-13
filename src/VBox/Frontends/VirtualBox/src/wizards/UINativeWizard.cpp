@@ -204,6 +204,7 @@ void UINativeWizard::sltRetranslateUI()
     if (pButtonHelp)
     {
         pButtonHelp->setText(tr("&Help"));
+        pButtonHelp->setIcon(UIIconPool::iconSet(":/help_16px.png"));
         pButtonHelp->setToolTip(tr("Open corresponding Help topic."));
         pButtonHelp->setShortcut(UIShortcutPool::standardSequence(QKeySequence::HelpContents));
     }
@@ -212,6 +213,7 @@ void UINativeWizard::sltRetranslateUI()
     QPushButton *pButtonBack = wizardButton(WizardButtonType_Back);
     AssertMsgReturnVoid(pButtonBack, ("No Back wizard button found!\n"));
     pButtonBack->setText(tr("&Back"));
+    pButtonBack->setIcon(style()->standardIcon(QStyle::SP_ArrowBack));
     pButtonBack->setToolTip(tr("Go to previous wizard page."));
 
     /* Translate Next button: */
@@ -220,11 +222,13 @@ void UINativeWizard::sltRetranslateUI()
     if (!isLastVisiblePage(m_pWidgetStack->currentIndex()))
     {
         pButtonNext->setText(tr("&Next"));
+        pButtonNext->setIcon(UIIconPool::iconSet(":/next_16px.png"));
         pButtonNext->setToolTip(tr("Go to next wizard page."));
     }
     else
     {
         pButtonNext->setText(tr("&Finish"));
+        pButtonNext->setIcon(UIIconPool::iconSet(":/ok_16px.png"));
         pButtonNext->setToolTip(tr("Commit all wizard data."));
     }
 
@@ -232,6 +236,7 @@ void UINativeWizard::sltRetranslateUI()
     QPushButton *pButtonCancel = wizardButton(WizardButtonType_Cancel);
     AssertMsgReturnVoid(pButtonCancel, ("No Cancel wizard button found!\n"));
     pButtonCancel->setText(tr("&Cancel"));
+    pButtonCancel->setIcon(UIIconPool::iconSet(":/cancel_16px.png"));
     pButtonCancel->setToolTip(tr("Cancel wizard execution."));
 }
 

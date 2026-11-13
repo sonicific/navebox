@@ -580,7 +580,7 @@ static DECLCALLBACK(int) rtDvmFmtBsdLblVolumeQueryTableLocation(RTDVMVOLUMEFMT h
 {
     PRTDVMVOLUMEFMTINTERNAL pVol = hVolFmt;
     *poffTable = RTDVM_BSDLBL_LBA2BYTE(1, pVol->pVolMgr->pDisk);
-    *pcbTable  = RT_ALIGN_Z(sizeof(BsdLabel), pVol->pVolMgr->pDisk->cbSector);
+    *pcbTable  = RT_ALIGN_64(sizeof(BsdLabel), pVol->pVolMgr->pDisk->cbSector);
     return VINF_SUCCESS;
 }
 

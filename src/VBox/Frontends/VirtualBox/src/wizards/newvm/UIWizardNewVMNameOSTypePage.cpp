@@ -470,16 +470,10 @@ void UIWizardNewVMNameOSTypeCommon::setUnattendedCheckBoxEnable(QCheckBox *pUnat
 {
     AssertReturnVoid(pUnattendedCheckBox);
 
-    if (!fIsUnattendedInstallSupported)
-    {
-        pUnattendedCheckBox->setEnabled(false);
-        pUnattendedCheckBox->setChecked(false);
-    }
-    else
-    {
-        pUnattendedCheckBox->setEnabled(UIWizardNewVMNameOSTypeCommon::checkISOFile(strISOPath));
-        pUnattendedCheckBox->setChecked(true);
-    }
+    /* Keep the default-on preference (or the user's opt-out) while selecting media.
+     * The wizard still checks ISO support before enabling unattended execution. */
+    pUnattendedCheckBox->setEnabled(fIsUnattendedInstallSupported
+                                   && UIWizardNewVMNameOSTypeCommon::checkISOFile(strISOPath));
 }
 
 UIWizardNewVMNameOSTypePage::UIWizardNewVMNameOSTypePage(const QString strHelpKeyword /* = QString() */)
@@ -767,7 +761,7 @@ QWidget *UIWizardNewVMNameOSTypePage::createNameOSTypeWidgets()
             if (m_pUnattendedCheckBox)
             {
                 m_pNameAndSystemLayout->addWidget(m_pUnattendedCheckBox, 1, 1);
-                m_pUnattendedCheckBox->setChecked(false);
+                m_pUnattendedCheckBox->setChecked(true);
             }
             m_pInfoLabel = new QIRichTextLabel(pContainerWidget);
             if (m_pInfoLabel)

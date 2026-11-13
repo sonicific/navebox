@@ -1200,6 +1200,7 @@ VirtualBox_SOURCES = \
 	src/wizards/editors/UIWizardCloneVMEditors.cpp \
 	src/wizards/editors/UIWizardNewVMEditors.cpp \
 	src/wizards/editors/UIWindowsGuestOptions.cpp \
+	src/wizards/editors/UINewVMFormLayout.cpp \
 	src/wizards/editors/UIWindowsGuestOptionsProfile.cpp \
 	src/wizards/editors/UINewVMIdentity.cpp \
 	src/wizards/newvm/UINewVMIdentityRegistry.cpp \
@@ -2021,10 +2022,12 @@ tstNaveboxNewVM_DEFS.solaris = VBOX_WS_NIX
 tstNaveboxNewVM_QT_MOCHDRS = src/wizards/editors/UIWindowsGuestOptions.h
 tstNaveboxNewVM_SOURCES = \
 	testcase/tstNaveboxNewVM.cpp \
+	src/globals/UIAppearance.cpp \
 	testcase/tstNaveboxNewVMRegistry.cpp \
 	src/wizards/newvm/UINewVMIdentityRegistry.cpp \
 	src/wizards/newvm/UINewVMHardware.cpp \
 	src/wizards/editors/UIWindowsGuestOptions.cpp \
+	src/wizards/editors/UINewVMFormLayout.cpp \
 	src/wizards/editors/UIWindowsGuestOptionsProfile.cpp \
 	src/wizards/editors/UINewVMIdentity.cpp \
 	src/wizards/newvm/UIWindowsGuestProvisioning.cpp
