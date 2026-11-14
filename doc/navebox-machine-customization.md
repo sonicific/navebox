@@ -149,6 +149,33 @@ Manual qualification still required:
 5. Exercise concurrent creation and inaccessible registered machines; force
    attachment/register/unregister failures and verify existing disk/ISO hashes.
 
+Post-install provisioning supports both host files/folders and direct HTTPS links.
+The editor lives in `UIWindowsPostInstallEditor`; validation and immutable ISO
+snapshotting live in `UIWindowsPostInstall`, and the PowerShell 5.1 runner is a
+separate resource. The wizard passes the ISO through the existing unattended
+`UserPayloadIsoPath` API. Files run only when the user selects EXE/MSI installation;
+downloaded installers require SHA-256. Host selections are copied before media
+creation, with reparse points rejected, bounded size/depth/count, cancellable
+progress and atomic ISO output. Generated ASCII media paths and JSON metadata
+preserve original Unicode names without relying on optical-media name conversion.
+The payload ISO remains beside the VM because the auxiliary VISO references it.
+Profile files omit payloads; importing a profile clears executable selections.
+
+`tstNaveboxNewVM` mounts and reads a real generated ISO, checks immutable snapshots,
+Unicode/nested/empty/long-name entries, invalid URLs/paths/hashes and conflicting
+destinations. Run the separate Windows PowerShell 5.1 runner regression with:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File src/VBox/Frontends/VirtualBox/testcase/tstNaveboxPostInstall.ps1 -ScratchRoot prebuild/postinstall-qa
+```
+
+This harness redirects known folders into its scratch directory and mocks all
+installer launches and HTTP responses. The execution-policy flag applies only
+to that test process. The ISO regression optionally accepts
+`VBOX_POSTINSTALL_TEST_ISO` to exercise remastering with real Windows media,
+without registering or booting a VM. Completing first-sign-in on Windows 10/11, real
+HTTPS downloads and vendor silent installers still requires guest qualification.
+
 No public API or XIDL change is required. New random identifiers can change
 software licensing/device recognition for newly created machines. Existing VMs
 are not migrated. COM scanning adds work proportional to the registered machine

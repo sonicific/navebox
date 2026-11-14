@@ -80,6 +80,11 @@ Rules for adding a changelog entry to make them look more uniform:
     <itemizedlist>
 
       <listitem>
+        <para>Navebox GUI: Added Windows unattended post-install payloads from host files/folders
+          and HTTPS downloads, optional EXE/MSI installation, hash verification and guest setup reports</para>
+      </listitem>
+
+      <listitem>
         <para>Navebox GUI: Enabled the unattended installation preference by
           default, selected four CPUs within host limits, added action icons and
           responsive creation forms, and compacted About with unified contact

@@ -243,6 +243,8 @@ private:
        UIWindowsGuestOptions *m_pWindowsGuestOptions;
        /** Holds whether this wizard changed the unattended Windows settings. */
        bool m_fWindowsInstallCustomized;
+       /** Holds only the payload ISO created by this wizard, for failure cleanup. */
+       QString m_strPostInstallIso;
 
        qulonglong m_uMediumVariant;
        CMediumFormat m_comMediumFormat;

@@ -49,6 +49,7 @@
 #include "UIIconPool.h"
 #include "UITranslationEventListener.h"
 #include "UIWindowsGuestOptions.h"
+#include "UIWindowsPostInstallEditor.h"
 #include "UIWindowsGuestProvisioning.h"
 #include "UINewVMIdentity.h"
 #include "UINewVMFormLayout.h"
@@ -67,6 +68,7 @@
 UIWindowsGuestOptions::UIWindowsGuestOptions(ulong uMaxGuestMonitors, QWidget *pParent /* = 0 */)
     : QWidget(pParent)
     , m_fGuestProvisioningEnabled(false)
+    , m_pPostInstall(new UIWindowsPostInstallEditor(this))
     , m_pCableConnected(new QCheckBox)
     , m_pNetworkName(new QComboBox)
     , m_pGuestSettingsHint(new QLabel)
@@ -218,6 +220,7 @@ UIWindowsGuestOptions::UIWindowsGuestOptions(ulong uMaxGuestMonitors, QWidget *p
     connect(m_pGraphics, &QComboBox::currentIndexChanged, this, &UIWindowsGuestOptions::updateValidation);
 
     prepareAdvancedPanels();
+    connect(m_pPostInstall, &UIWindowsPostInstallEditor::sigChanged, this, &UIWindowsGuestOptions::updateValidation);
     for (QWidget *pPanel : { m_pPresetGroup, m_pNetworkGroup, m_pRegionalGroup,
                              m_pGraphicsGroup, m_pAntiOSGroup, m_pFingerprintGroup })
         UINewVMFormLayout::convert(pPanel);
@@ -578,6 +581,11 @@ QString UIWindowsGuestOptions::validationError(QWidget **ppPanel /* = 0 */) cons
     }
     if (!m_fGuestProvisioningEnabled)
         return QString();
+    if (ppPanel)
+        *ppPanel = m_pPostInstall;
+    const QString strPayloadError = UIWindowsPostInstall::validate(m_pPostInstall->items());
+    if (!strPayloadError.isEmpty())
+        return strPayloadError;
     if (networkMode() == 5 && (!dnsServers().isEmpty() || !dnsSuffix().isEmpty() || option(QStringLiteral("blockNetBIOS"))))
     {
         if (ppPanel)
@@ -774,6 +782,7 @@ void UIWindowsGuestOptions::setGuestProvisioningEnabled(bool fEnabled)
         pOption->setEnabled(fEnabled);
     m_pAntiOSGroup->setEnabled(fEnabled);
     m_pRegionalGroup->setEnabled(fEnabled);
+    m_pPostInstall->setEnabled(fEnabled);
     m_pGuestSettingsHint->setVisible(!fEnabled);
     updateValidation();
 }

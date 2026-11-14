@@ -28,6 +28,7 @@
 /* Qt includes: */
 #include <QAbstractButton>
 #include <QDir>
+#include <QFile>
 #include <QLayout>
 #include <QMessageBox>
 
@@ -46,6 +47,7 @@
 #include "UINewVMHardware.h"
 #include "UINewVMIdentityRegistry.h"
 #include "UIWindowsGuestProvisioning.h"
+#include "UIWindowsPostInstallEditor.h"
 #include "UIWizardNewVMNameOSTypePage.h"
 #include "UIWizardNewVMExpertPage.h"
 
@@ -127,6 +129,11 @@ void UIWizardNewVM::cleanWizard()
     /* A failed unregister must never turn cleanup into deletion of a registered VM. */
     if (m_fMachineRegistered)
         return;
+    if (!m_strPostInstallIso.isEmpty())
+    {
+        QFile::remove(m_strPostInstallIso);
+        m_strPostInstallIso.clear();
+    }
     /* Try to delete the hard disk in case we have created one: */
     deleteVirtualDisk();
     /* Cleanup the machine folder: */
@@ -353,6 +360,38 @@ bool UIWizardNewVM::configureNetwork()
 
 bool UIWizardNewVM::configureWindowsInstall(bool fCustomizeWindows)
 {
+    /* Reset a prior failed attempt before changing media or unattended mode. */
+    m_comUnattended.SetInstallUserPayload(false);
+    if (!checkUnattendedInstallError(m_comUnattended))
+        return false;
+    m_comUnattended.SetUserPayloadIsoPath(QString());
+    if (!checkUnattendedInstallError(m_comUnattended))
+        return false;
+    if (!m_strPostInstallIso.isEmpty())
+    {
+        if (!QFile::remove(m_strPostInstallIso))
+            return false;
+        m_strPostInstallIso.clear();
+    }
+    const auto *pPayload = m_pWindowsGuestOptions->postInstallSettings();
+    if (fCustomizeWindows && !pPayload->items().isEmpty())
+    {
+        const QString strPath = QDir(m_strMachineFolder).absoluteFilePath(
+            QStringLiteral("Navebox-Payload-%1.iso").arg(pPayload->mediaId()));
+        QString strError;
+        if (!UIWindowsPostInstall::createIso(pPayload->items(), pPayload->mediaId(), strPath, strError, this))
+        {
+            QMessageBox::warning(this, tr("Windows post-install media"), strError);
+            return false;
+        }
+        m_strPostInstallIso = strPath;
+        m_comUnattended.SetUserPayloadIsoPath(strPath);
+        if (!checkUnattendedInstallError(m_comUnattended))
+            return false;
+        m_comUnattended.SetInstallUserPayload(true);
+        if (!checkUnattendedInstallError(m_comUnattended))
+            return false;
+    }
     const QString strTimeZone = fCustomizeWindows ? m_pWindowsGuestOptions->timeZone() : QString();
     const QString strMac = m_pWindowsGuestOptions->macAddress();
     const QString strCommand = UIWindowsGuestProvisioning::command(fCustomizeWindows ? m_pWindowsGuestOptions : 0, strMac);

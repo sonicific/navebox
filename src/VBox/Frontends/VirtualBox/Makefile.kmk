@@ -654,6 +654,7 @@ VirtualBox_QT_MOCHDRS = \
 	src/wizards/editors/UIWizardCloneVMEditors.h \
 	src/wizards/editors/UIWizardNewVMEditors.h \
 	src/wizards/editors/UIWindowsGuestOptions.h \
+	src/wizards/editors/UIWindowsPostInstallEditor.h \
 	src/wizards/newcloudvm/UIWizardNewCloudVM.h \
 	src/wizards/newcloudvm/UIWizardNewCloudVMPageExpert.h \
 	src/wizards/newcloudvm/UIWizardNewCloudVMPageProperties.h \
@@ -1200,11 +1201,13 @@ VirtualBox_SOURCES = \
 	src/wizards/editors/UIWizardCloneVMEditors.cpp \
 	src/wizards/editors/UIWizardNewVMEditors.cpp \
 	src/wizards/editors/UIWindowsGuestOptions.cpp \
+	src/wizards/editors/UIWindowsPostInstallEditor.cpp \
 	src/wizards/editors/UINewVMFormLayout.cpp \
 	src/wizards/editors/UIWindowsGuestOptionsProfile.cpp \
 	src/wizards/editors/UINewVMIdentity.cpp \
 	src/wizards/newvm/UINewVMIdentityRegistry.cpp \
 	src/wizards/newvm/UINewVMHardware.cpp \
+	src/wizards/newvm/UIWindowsPostInstall.cpp \
 	src/wizards/newvm/UIWindowsGuestProvisioning.cpp \
 	src/wizards/newcloudvm/UIWizardNewCloudVM.cpp \
 	src/wizards/newcloudvm/UIWizardNewCloudVMPageExpert.cpp \
@@ -2019,17 +2022,20 @@ tstNaveboxNewVM_DEFS.darwin = VBOX_WS_MAC
 tstNaveboxNewVM_DEFS.linux = VBOX_WS_NIX
 tstNaveboxNewVM_DEFS.freebsd = VBOX_WS_NIX
 tstNaveboxNewVM_DEFS.solaris = VBOX_WS_NIX
-tstNaveboxNewVM_QT_MOCHDRS = src/wizards/editors/UIWindowsGuestOptions.h
+tstNaveboxNewVM_QT_MOCHDRS = src/wizards/editors/UIWindowsGuestOptions.h src/wizards/editors/UIWindowsPostInstallEditor.h
 tstNaveboxNewVM_SOURCES = \
 	testcase/tstNaveboxNewVM.cpp \
+	testcase/tstNaveboxPostInstall.cpp \
 	src/globals/UIAppearance.cpp \
 	testcase/tstNaveboxNewVMRegistry.cpp \
 	src/wizards/newvm/UINewVMIdentityRegistry.cpp \
 	src/wizards/newvm/UINewVMHardware.cpp \
 	src/wizards/editors/UIWindowsGuestOptions.cpp \
+	src/wizards/editors/UIWindowsPostInstallEditor.cpp \
 	src/wizards/editors/UINewVMFormLayout.cpp \
 	src/wizards/editors/UIWindowsGuestOptionsProfile.cpp \
 	src/wizards/editors/UINewVMIdentity.cpp \
+	src/wizards/newvm/UIWindowsPostInstall.cpp \
 	src/wizards/newvm/UIWindowsGuestProvisioning.cpp
 tstNaveboxNewVM_QT_MODULES = Core Gui Widgets
 tstNaveboxNewVM_CXXFLAGS.win = /permissive-

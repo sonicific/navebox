@@ -41,6 +41,7 @@ class QLabel;
 class QLineEdit;
 class QSpinBox;
 class QJsonObject;
+class UIWindowsPostInstallEditor;
 
 /** Virtual hardware, stable identity and optional Windows guest setup settings. */
 class UIWindowsGuestOptions : public QWidget
@@ -67,6 +68,8 @@ public:
     QWidget *antiOSSettings() const { return m_pAntiOSGroup; }
     /** Returns the SMBIOS identity settings presented to the guest OS. */
     QWidget *fingerprintSettings() const { return m_pFingerprintGroup; }
+    /** Returns the editor for host payloads and guest downloads. */
+    UIWindowsPostInstallEditor *postInstallSettings() const { return m_pPostInstall; }
 
     /** Enables guest provisioning controls only for a supported unattended Windows ISO. */
     void setGuestProvisioningEnabled(bool fEnabled);
@@ -143,6 +146,7 @@ private:
     void updateNetworkNames();
     /** Holds whether Windows setup can apply guest-side options. */
     bool m_fGuestProvisioningEnabled;
+    UIWindowsPostInstallEditor *m_pPostInstall; /**< Holds optional first-sign-in payloads. */
     QCheckBox *m_pCableConnected; /**< Holds the adapter 1 cable state. */
     QComboBox *m_pNetworkName; /**< Holds the attachment-specific network name. */
     QStringList m_hostOnlyNetworks; /**< Holds available host-only interfaces. */

@@ -54,6 +54,8 @@
 
 /** Runs opt-in registry integration in a separate, explicitly marked QA profile. */
 void tstNaveboxNewVMRegistry();
+/** Exercises payload validation and an actual read-only ISO snapshot. */
+void tstNaveboxPostInstall();
 
 /** Changes one reusable setting without bypassing the profile parser. */
 static QByteArray tstProfileWith(const QByteArray &data, const QString &strKey, const QJsonValue &value)
@@ -286,6 +288,7 @@ int main(int argc, char **argv)
     UITranslationEventListener::create();
     tstIdentity();
     tstProfiles();
+    tstNaveboxPostInstall();
     tstResponsiveForms();
     tstSnapshots();
     if (qEnvironmentVariableIsSet("VBOX_NEWVM_TEST_REGISTRY"))

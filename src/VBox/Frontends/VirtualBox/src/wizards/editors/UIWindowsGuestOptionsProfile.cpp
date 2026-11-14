@@ -26,6 +26,7 @@
  */
 
 #include "UIWindowsGuestOptions.h"
+#include "UIWindowsPostInstallEditor.h"
 #include "UINewVMIdentity.h"
 #include <QCheckBox>
 #include <QComboBox>
@@ -117,6 +118,7 @@ bool UIWindowsGuestOptions::importProfile(const QByteArray &data, QString &strEr
         return false;
     applyProfileValues(values);
     m_pCustomScript->clear();
+    m_pPostInstall->clear();
     regenerateIdentity();
     return true;
 }

@@ -55,6 +55,7 @@
 #include "UIWizardDiskEditors.h"
 #include "UIWizardNewVMEditors.h"
 #include "UIWindowsGuestOptions.h"
+#include "UIWindowsPostInstallEditor.h"
 #include "UIWizardNewVMExpertPage.h"
 #include "UIWizardNewVMNameOSTypePage.h"
 
@@ -149,6 +150,7 @@ UIWizardNewVMExpertPage::UIWizardNewVMExpertPage(UIActionPool *pActionPool, UIWi
         m_pToolBox->insertPage(ExpertToolboxItems_Windows, m_pWindowsGuestOptions->regionalSettings(), "");
         m_pToolBox->insertPage(ExpertToolboxItems_Fingerprints, m_pWindowsGuestOptions->fingerprintSettings(), "");
         m_pToolBox->insertPage(ExpertToolboxItems_Graphics, m_pWindowsGuestOptions->graphicsSettings(), "");
+        m_pToolBox->insertPage(ExpertToolboxItems_PostInstall, m_pWindowsGuestOptions->postInstallSettings(), "");
         m_pToolBox->setCurrentPage(ExpertToolboxItems_NameAndOSType);
         QScrollArea *pScrollArea = new QScrollArea(this);
         pScrollArea->setFrameShape(QFrame::NoFrame);
@@ -315,6 +317,7 @@ void UIWizardNewVMExpertPage::sltRetranslateUI()
         m_pToolBox->setPageTitle(ExpertToolboxItems_Fingerprints, UIWizardNewVM::tr("&Fingerprints"));
         m_pToolBox->setPageTitle(ExpertToolboxItems_Windows, UIWizardNewVM::tr("&Windows"));
         m_pToolBox->setPageTitle(ExpertToolboxItems_Graphics, UIWizardNewVM::tr("Virtual &Graphics"));
+        m_pToolBox->setPageTitle(ExpertToolboxItems_PostInstall, UIWizardNewVM::tr("Post-&install"));
     }
     m_pShowWindowsSetupDetails->setText(UIWizardNewVM::tr("Show account and installation &details"));
     m_pUserNamePasswordGroupBox->setTitle(UIWizardNewVM::tr("User Name and Password"));
@@ -674,6 +677,7 @@ bool UIWizardNewVMExpertPage::isComplete() const
     m_pToolBox->setPageTitleIcon(ExpertToolboxItems_AntiOS, QIcon());
     m_pToolBox->setPageTitleIcon(ExpertToolboxItems_Fingerprints, QIcon());
     m_pToolBox->setPageTitleIcon(ExpertToolboxItems_Graphics, QIcon());
+    m_pToolBox->setPageTitleIcon(ExpertToolboxItems_PostInstall, QIcon());
     m_pToolBox->setPageTitleIcon(ExpertToolboxItems_Disk, QIcon());
     m_pToolBox->setPageTitleIcon(ExpertToolboxItems_Hardware, QIcon());
 
@@ -691,6 +695,8 @@ bool UIWizardNewVMExpertPage::isComplete() const
             iSection = ExpertToolboxItems_Fingerprints;
         if (pInvalidPanel == m_pWindowsGuestOptions->graphicsSettings())
             iSection = ExpertToolboxItems_Graphics;
+        if (pInvalidPanel == m_pWindowsGuestOptions->postInstallSettings())
+            iSection = ExpertToolboxItems_PostInstall;
         m_pToolBox->setPageTitleIcon(iSection, UIIconPool::iconSet(":/status_error_16px.png"), strWindowsError);
         fIsComplete = false;
     }
@@ -880,6 +886,7 @@ void UIWizardNewVMExpertPage::disableEnableUnattendedRelatedWidgets()
     m_pToolBox->setPageEnabled(ExpertToolboxItems_Fingerprints, true);
     m_pToolBox->setPageEnabled(ExpertToolboxItems_Windows, fWindows);
     m_pToolBox->setPageEnabled(ExpertToolboxItems_Graphics, true);
+    m_pToolBox->setPageEnabled(ExpertToolboxItems_PostInstall, fWindows);
     m_pWindowsGuestOptions->setGuestProvisioningEnabled(fWindows);
     m_pToolBox->setPageEnabled(ExpertToolboxItems_Unattended, isUnattendedEnabled());
     bool fUnattendedEnabled = isUnattendedEnabled();

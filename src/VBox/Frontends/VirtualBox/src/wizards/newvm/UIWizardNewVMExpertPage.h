@@ -111,7 +111,8 @@ private:
         ExpertToolboxItems_AntiOS,
         ExpertToolboxItems_Windows,
         ExpertToolboxItems_Fingerprints,
-        ExpertToolboxItems_Graphics
+        ExpertToolboxItems_Graphics,
+        ExpertToolboxItems_PostInstall
     };
 
     /** Prepare stuff. */

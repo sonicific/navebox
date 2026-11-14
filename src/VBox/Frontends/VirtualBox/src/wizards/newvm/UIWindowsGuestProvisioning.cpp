@@ -29,6 +29,7 @@
 #include <QStringConverter>
 #include "UIWindowsGuestOptions.h"
 #include "UIWindowsGuestProvisioning.h"
+#include "UIWindowsPostInstallEditor.h"
 
 /** @page pg_ui_windows_guest_provisioning Windows guest first-sign-in provisioning.
  *  Constructs a compressed command from validated wizard options.
@@ -146,6 +147,9 @@ QString UIWindowsGuestProvisioning::command(const UIWindowsGuestOptions *pOption
                 "        Get-NetFirewallRule -Name $name -ErrorAction SilentlyContinue | Remove-NetFirewallRule\n"
                 "        New-NetFirewallRule -Name $name -DisplayName $name -Direction $direction -RemoteAddress '::/0' -Action Block | Out-Null\n"
                 "    }\n"));
+    if (!pOptions->postInstallSettings()->items().isEmpty())
+        strSteps += uiWizardNewVMWindowsSetupStep(QStringLiteral("Post-install files and applications"),
+            UIWindowsPostInstall::command(pOptions->postInstallSettings()->mediaId()));
     const QString strCustomScript = pOptions->customScript();
     if (!strCustomScript.isEmpty())
         strSteps += uiWizardNewVMWindowsSetupStep(QStringLiteral("Custom Windows provisioning"),
