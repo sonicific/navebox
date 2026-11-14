@@ -39,7 +39,7 @@ class QWidget;
 struct UIWindowsPostInstallItem
 {
     /** Source kinds; host paths are never included in the guest manifest. */
-    enum Source { HostFile, HostFolder, Download };
+    enum Source { HostFile, HostFolder, Download, GoogleChrome, BundledFolder };
     Source enmSource = HostFile; /**< Holds the source kind. */
     QString strSource; /**< Holds an absolute host path or HTTPS URL. */
     QString strName; /**< Holds a single Windows destination file/folder name. */
@@ -52,6 +52,8 @@ struct UIWindowsPostInstallItem
 /** Validates selections and snapshots host data into a read-only payload ISO. */
 namespace UIWindowsPostInstall
 {
+    /** Returns the requested Chrome installation and bundled Desktop folder defaults. */
+    QList<UIWindowsPostInstallItem> defaults();
     /** Validates one item without enumerating folder contents. */
     QString validate(const UIWindowsPostInstallItem &item);
     /** Validates the list, including case-insensitive destination conflicts. */

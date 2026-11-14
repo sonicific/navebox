@@ -56,13 +56,15 @@ static QString uiPostEditorTr(const char *pszText)
 
 UIWindowsPostInstallEditor::UIWindowsPostInstallEditor(QWidget *pParent)
     : QWidget(pParent)
+    , m_items(UIWindowsPostInstall::defaults())
     , m_strMediaId(QUuid::createUuid().toString(QUuid::WithoutBraces))
     , m_pTable(new QTableWidget(0, 3, this))
 {
     QVBoxLayout *pLayout = new QVBoxLayout(this);
     QLabel *pHelp = new QLabel(uiPostEditorTr("Copy host files/folders or download direct HTTPS links at the first Windows sign-in. "
         "Host data is packaged into a private ISO. Install EXE/MSI files only when you explicitly enable installation. "
-        "Requires unattended Windows 10/11; downloads also require guest internet access."), this);
+        "New Windows VMs start with tune2socks on Desktop and silent Google Chrome installation selected. "
+        "Remove either item to opt out. Requires unattended Windows 10/11; Chrome needs guest internet access."), this);
     pHelp->setWordWrap(true);
     pLayout->addWidget(pHelp);
     QWidget *pActionPanel = new QWidget(this);
@@ -80,6 +82,23 @@ UIWindowsPostInstallEditor::UIWindowsPostInstallEditor(QWidget *pParent)
         pActions->addRow(pButton);
         connect(pButton, &QPushButton::clicked, this, [this, action] { editItem(-1, action.enmSource); });
     }
+    QPushButton *pDefaults = new QPushButton(UIIconPool::iconSet(":/refresh_16px.png"),
+                                             uiPostEditorTr("Add Chrome + tune2socks"), this);
+    pActions->addRow(pDefaults);
+    connect(pDefaults, &QPushButton::clicked, this, [this]
+    {
+        for (const auto &item : UIWindowsPostInstall::defaults())
+        {
+            bool fPresent = false;
+            for (const auto &selected : m_items)
+                if (selected.enmSource == item.enmSource
+                    || (selected.iDestination == item.iDestination && selected.strName.compare(item.strName, Qt::CaseInsensitive) == 0))
+                    fPresent = true;
+            if (!fPresent && m_items.size() < 32)
+                m_items.append(item);
+        }
+        refresh();
+    });
     UINewVMFormLayout::convert(pActionPanel);
     m_pTable->setHorizontalHeaderLabels(QStringList() << uiPostEditorTr("Name") << uiPostEditorTr("Destination") << uiPostEditorTr("Action"));
     m_pTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
@@ -119,6 +138,7 @@ UIWindowsPostInstallEditor::UIWindowsPostInstallEditor(QWidget *pParent)
             refresh();
         }
     });
+    refresh();
 }
 
 void UIWindowsPostInstallEditor::clear()
@@ -134,11 +154,14 @@ void UIWindowsPostInstallEditor::refresh()
     for (int i = 0; i < m_items.size(); ++i)
     {
         const auto &item = m_items.at(i);
-        m_pTable->setItem(i, 0, new QTableWidgetItem(item.strName));
-        m_pTable->setItem(i, 1, new QTableWidgetItem(destinations.at(item.iDestination)));
+        const bool fChrome = item.enmSource == UIWindowsPostInstallItem::GoogleChrome;
+        m_pTable->setItem(i, 0, new QTableWidgetItem(fChrome ? uiPostEditorTr("Google Chrome (latest stable)") : item.strName));
+        m_pTable->setItem(i, 1, new QTableWidgetItem(fChrome ? uiPostEditorTr("Windows (all users)") : destinations.at(item.iDestination)));
         m_pTable->setItem(i, 2, new QTableWidgetItem(item.fInstall ? uiPostEditorTr("Install") : uiPostEditorTr("Copy only")));
-        m_pTable->item(i, 0)->setToolTip(item.enmSource == UIWindowsPostInstallItem::Download
-            ? uiPostEditorTr("HTTPS download") : item.strSource);
+        m_pTable->item(i, 0)->setToolTip(fChrome ? uiPostEditorTr("Official Google MSI; verifies its Google publisher signature before silent installation.")
+            : item.enmSource == UIWindowsPostInstallItem::Download ? uiPostEditorTr("HTTPS download")
+            : item.enmSource == UIWindowsPostInstallItem::BundledFolder ? uiPostEditorTr("Bundled from post-install/tune2socks; copy only.")
+            : item.strSource);
     }
     emit sigChanged();
 }
@@ -151,6 +174,9 @@ void UIWindowsPostInstallEditor::editItem(int iRow, UIWindowsPostInstallItem::So
     item.enmSource = enmSource;
     if (iRow >= 0)
         item = m_items.at(iRow);
+    const bool fChrome = enmSource == UIWindowsPostInstallItem::GoogleChrome;
+    const bool fBundled = enmSource == UIWindowsPostInstallItem::BundledFolder;
+    const bool fFolder = enmSource == UIWindowsPostInstallItem::HostFolder || fBundled;
     QDialog dialog(this);
     dialog.setWindowTitle(uiPostEditorTr("Windows post-install item"));
     dialog.resize(680, 390);
@@ -163,9 +189,14 @@ void UIWindowsPostInstallEditor::editItem(int iRow, UIWindowsPostInstallItem::So
     QComboBox *pDestination = new QComboBox(pFields);
     pDestination->addItems(QStringList() << uiPostEditorTr("Desktop") << uiPostEditorTr("Public Desktop") << uiPostEditorTr("Downloads"));
     pDestination->setCurrentIndex(item.iDestination);
+    if (fChrome)
+    {
+        pDestination->setItemText(item.iDestination, uiPostEditorTr("Windows (all users)"));
+        pDestination->setEnabled(false);
+    }
     QCheckBox *pInstall = new QCheckBox(uiPostEditorTr("Install this EXE/MSI automatically"), pFields);
     pInstall->setChecked(item.fInstall);
-    pInstall->setEnabled(enmSource != UIWindowsPostInstallItem::HostFolder);
+    pInstall->setEnabled(!fFolder && !fChrome);
     QLineEdit *pArguments = new QLineEdit(item.strArguments, pFields);
     pArguments->setMaxLength(1024);
     pArguments->setPlaceholderText(uiPostEditorTr("EXE: vendor silent flags; MSI: /qn /norestart included"));
@@ -175,15 +206,20 @@ void UIWindowsPostInstallEditor::editItem(int iRow, UIWindowsPostInstallItem::So
     pArguments->setObjectName(QStringLiteral("postInstallArguments"));
     pHash->setObjectName(QStringLiteral("postInstallHash"));
     pHash->setMaxLength(64);
-    pHash->setPlaceholderText(uiPostEditorTr("Required for downloaded installers"));
-    pHash->setEnabled(enmSource != UIWindowsPostInstallItem::HostFolder);
-    pForm->addRow(enmSource == UIWindowsPostInstallItem::Download ? uiPostEditorTr("Direct HTTPS URL") : uiPostEditorTr("Host source"), pSource);
+    pHash->setPlaceholderText(fChrome ? uiPostEditorTr("Google publisher signature is verified")
+                                    : uiPostEditorTr("Required for downloaded installers"));
+    pHash->setEnabled(!fFolder && !fChrome);
+    pSource->setReadOnly(fChrome || fBundled);
+    pName->setReadOnly(fChrome);
+    pForm->addRow(fChrome ? uiPostEditorTr("Official Google download (guest architecture)")
+        : fBundled ? uiPostEditorTr("Bundled folder")
+        : enmSource == UIWindowsPostInstallItem::Download ? uiPostEditorTr("Direct HTTPS URL") : uiPostEditorTr("Host source"), pSource);
     pForm->addRow(uiPostEditorTr("File or folder name"), pName);
     pForm->addRow(uiPostEditorTr("Windows destination"), pDestination);
     pForm->addRow(pInstall);
     pForm->addRow(uiPostEditorTr("Silent installer arguments"), pArguments);
     pForm->addRow(uiPostEditorTr("SHA-256"), pHash);
-    if (enmSource != UIWindowsPostInstallItem::Download)
+    if (enmSource == UIWindowsPostInstallItem::HostFile || enmSource == UIWindowsPostInstallItem::HostFolder)
     {
         QAction *pBrowse = pSource->addAction(UIIconPool::iconSet(":/select_file_16px.png"), QLineEdit::TrailingPosition);
         connect(pBrowse, &QAction::triggered, &dialog, [=, &dialog]
@@ -198,7 +234,7 @@ void UIWindowsPostInstallEditor::editItem(int iRow, UIWindowsPostInstallItem::So
             }
         });
     }
-    else
+    else if (enmSource == UIWindowsPostInstallItem::Download)
         connect(pSource, &QLineEdit::editingFinished, &dialog, [=]
         {
             if (pName->text().isEmpty())
@@ -223,7 +259,7 @@ void UIWindowsPostInstallEditor::editItem(int iRow, UIWindowsPostInstallItem::So
         item.fInstall = pInstall->isChecked();
         item.strArguments = pArguments->text();
         item.strSha256 = pHash->text().trimmed();
-        pArguments->setEnabled(item.fInstall);
+        pArguments->setEnabled(item.fInstall && !fChrome);
         auto candidates = m_items;
         if (iRow >= 0)
             candidates[iRow] = item;

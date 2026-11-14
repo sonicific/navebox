@@ -6,6 +6,13 @@
 param([string] $PayloadRoot)
 $ErrorActionPreference = 'Stop'
 
+# Files copied from optical media should be editable in their guest destination.
+function Copy-NaveboxPayloadFile([string] $Source, [string] $Target) {
+    [IO.File]::Copy($Source, $Target, $false)
+    $attributes = [IO.File]::GetAttributes($Target)
+    [IO.File]::SetAttributes($Target, ($attributes -band (-bnot [IO.FileAttributes]::ReadOnly)))
+}
+
 # This script runs only inside the new guest at its first unattended sign-in.
 function Receive-NaveboxFile([string] $Address, [string] $Path) {
     for ($attempt = 0; $attempt -lt 3; $attempt++) {
@@ -84,6 +91,12 @@ for ($index = 0; $index -lt @($manifest.items).Count; $index++) {
             $results += ('Already completed: ' + $item.name)
             continue
         }
+        if ($item.chrome) {
+            & ([scriptblock]::Create([IO.File]::ReadAllText((Join-Path $PayloadRoot 'chrome.ps1')))) $stateDirectory
+            [IO.File]::WriteAllText($checkpoint, 'Completed')
+            $results += 'Completed: Google Chrome'
+            continue
+        }
         if ($item.destination -notin @(0, 1, 2) -or !$item.name -or $item.name -match '[<>:"/\\|?*\x00-\x1f]' -or
             $item.name -match '[. ]$' -or $item.name -match '^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\.|$)') {
             throw 'Invalid destination'
@@ -117,11 +130,11 @@ for ($index = 0; $index -lt @($manifest.items).Count; $index++) {
                 if ($entry.folder) {
                     [IO.Directory]::CreateDirectory($entryTarget) | Out-Null
                 } else {
-                    [IO.File]::Copy((Join-Path $PayloadRoot $entry.source), $entryTarget, $false)
+                    Copy-NaveboxPayloadFile (Join-Path $PayloadRoot $entry.source) $entryTarget
                 }
             }
         } else {
-            [IO.File]::Copy($source, $target, $false)
+            Copy-NaveboxPayloadFile $source $target
         }
         if ($item.install) {
             $extension = [IO.Path]::GetExtension($target).ToLowerInvariant()

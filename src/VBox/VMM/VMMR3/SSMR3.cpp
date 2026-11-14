@@ -169,6 +169,7 @@
 
 #include <iprt/asm.h>
 #include <iprt/assert.h>
+#include <iprt/buildconfig.h>
 #include <iprt/crc.h>
 #include <iprt/file.h>
 #include <iprt/mem.h>
@@ -8164,11 +8165,23 @@ static int ssmR3ValidateHeaderInfo(PSSMHANDLE pSSM, bool fHaveHostBits, bool fHa
 
     if (fHaveVersion)
     {
+        /* Unversioned local builds write revision zero. Accept those states
+         * only in an unversioned reader with the exact same product version. */
+#ifdef SSM_STANDALONE
+        uint32_t const uReaderRevision = RTBldCfgRevision();
+#else
+        uint32_t const uReaderRevision = VMMGetSvnRev();
+#endif
+        bool const fLocalRevisionZero = pSSM->u.Read.u32SvnRev == 0
+                                     && uReaderRevision == 0
+                                     && pSSM->u.Read.u16VerMajor == VBOX_VERSION_MAJOR
+                                     && pSSM->u.Read.u16VerMinor == VBOX_VERSION_MINOR
+                                     && pSSM->u.Read.u32VerBuild == VBOX_VERSION_BUILD;
         if (    pSSM->u.Read.u16VerMajor == 0
             ||  pSSM->u.Read.u16VerMajor > 1000
             ||  pSSM->u.Read.u16VerMinor > 1000
             ||  pSSM->u.Read.u32VerBuild > _1M
-            ||  pSSM->u.Read.u32SvnRev == 0
+            ||  (pSSM->u.Read.u32SvnRev == 0 && !fLocalRevisionZero)
             ||  pSSM->u.Read.u32SvnRev > 10000000 /*100M*/)
         {
             LogRel(("SSM: Incorrect version values: %u.%u.%u.r%u\n",

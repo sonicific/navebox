@@ -150,11 +150,19 @@ Manual qualification still required:
    attachment/register/unregister failures and verify existing disk/ISO hashes.
 
 Post-install provisioning supports both host files/folders and direct HTTPS links.
+New Windows wizards select Chrome and the embedded `post-install/tune2socks`
+folder by default. The folder is copied first to Desktop; scripts and drivers
+in that folder are not run. Chrome uses a separate PowerShell helper from
+`post-install/install_chrome.ps1`, downloads the official architecture-specific
+MSI inside the guest, validates its Google LLC Authenticode signature, and runs
+MSI silently. Both actions can be removed or restored in the editor. The original
+VBS file is not executed by unattended setup. See `post-install/README.md`.
 The editor lives in `UIWindowsPostInstallEditor`; validation and immutable ISO
 snapshotting live in `UIWindowsPostInstall`, and the PowerShell 5.1 runner is a
 separate resource. The wizard passes the ISO through the existing unattended
-`UserPayloadIsoPath` API. Files run only when the user selects EXE/MSI installation;
-downloaded installers require SHA-256. Host selections are copied before media
+`UserPayloadIsoPath` API. Files run only for selected installation actions;
+custom downloaded installers require SHA-256, while the fixed Chrome preset
+requires its valid Google publisher signature. Host selections are copied before media
 creation, with reparse points rejected, bounded size/depth/count, cancellable
 progress and atomic ISO output. Generated ASCII media paths and JSON metadata
 preserve original Unicode names without relying on optical-media name conversion.

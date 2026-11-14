@@ -80,6 +80,18 @@ Rules for adding a changelog entry to make them look more uniform:
     <itemizedlist>
 
       <listitem>
+        <para>Navebox VMM: Fixed a debug assertion during long native hypervisor execution calls
+          which could terminate VMs during Windows Setup. Allowed local revision-zero builds to
+          restore saved states from the exact same product version while retaining integrity checks.
+          Fixed an assertion when pausing a VM during a live snapshot</para>
+      </listitem>
+
+      <listitem>
+        <para>Navebox GUI: Selected silent, publisher-verified Google Chrome installation and a bundled
+          tune2socks Desktop folder by default for new unattended Windows VMs</para>
+      </listitem>
+
+      <listitem>
         <para>Navebox GUI: Added Windows unattended post-install payloads from host files/folders
           and HTTPS downloads, optional EXE/MSI installation, hash verification and guest setup reports</para>
       </listitem>

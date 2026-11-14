@@ -4,5 +4,15 @@
   </qresource>
   <qresource prefix="/postinstall">
     <file alias="windows.ps1">src/wizards/newvm/UIWindowsPostInstall.ps1</file>
+    <file alias="chrome.ps1">../../../../post-install/install_chrome.ps1</file>
+    <file alias="tune2socks/start.bat">../../../../post-install/tune2socks/start.bat</file>
+    <file alias="tune2socks/tun2socks.exe">../../../../post-install/tune2socks/tun2socks.exe</file>
+    <file alias="tune2socks/VEthernet.dll">../../../../post-install/tune2socks/VEthernet.dll</file>
+    <file alias="tune2socks/libasio.dll">../../../../post-install/tune2socks/libasio.dll</file>
+    <file alias="tune2socks/libtcpip.dll">../../../../post-install/tune2socks/libtcpip.dll</file>
+    <file alias="tune2socks/Driver/OemVista.inf">../../../../post-install/tune2socks/Driver/OemVista.inf</file>
+    <file alias="tune2socks/Driver/tap0901.cat">../../../../post-install/tune2socks/Driver/tap0901.cat</file>
+    <file alias="tune2socks/Driver/tap0901.sys">../../../../post-install/tune2socks/Driver/tap0901.sys</file>
+    <file alias="tune2socks/Driver/tapinstall.exe">../../../../post-install/tune2socks/Driver/tapinstall.exe</file>
   </qresource>
 </RCC>

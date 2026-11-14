@@ -58,7 +58,15 @@ static QByteArray tstPayloadRead(RTVFS hIso, const char *pszPath)
     RTVFSFILE hFile = NIL_RTVFSFILE;
     RTTESTI_CHECK_RC_RET(RTVfsFileOpen(hIso, pszPath, RTFILE_O_READ | RTFILE_O_OPEN | RTFILE_O_DENY_NONE, &hFile), VINF_SUCCESS,
                         QByteArray());
-    QByteArray bytes(65536, Qt::Uninitialized);
+    uint64_t cbFile = 0;
+    RTTESTI_CHECK_RC(RTVfsFileQuerySize(hFile, &cbFile), VINF_SUCCESS);
+    RTTESTI_CHECK(cbFile <= 16 * 1024 * 1024);
+    if (cbFile > 16 * 1024 * 1024)
+    {
+        RTVfsFileRelease(hFile);
+        return QByteArray();
+    }
+    QByteArray bytes(static_cast<int>(cbFile), Qt::Uninitialized);
     size_t cbRead = 0;
     RTTESTI_CHECK(RT_SUCCESS(RTVfsFileRead(hFile, bytes.data(), bytes.size(), &cbRead)));
     RTVfsFileRelease(hFile);
@@ -73,9 +81,21 @@ static void tstPayloadEditor(const QString &strSource)
     UIWindowsGuestOptions options(8);
     options.setGuestProvisioningEnabled(true);
     auto *pEditor = options.postInstallSettings();
+    RTTESTI_CHECK(pEditor->items().size() == 2);
+    RTTESTI_CHECK(UIWindowsPostInstall::validate(pEditor->items()).isEmpty());
+    RTTESTI_CHECK(pEditor->items().first().enmSource == UIWindowsPostInstallItem::BundledFolder);
+    RTTESTI_CHECK(pEditor->items().last().enmSource == UIWindowsPostInstallItem::GoogleChrome);
     pEditor->setParent(0);
     pEditor->resize(820, 430);
     pEditor->show();
+    QApplication::processEvents();
+    const QString strDefaultSnapshots = qEnvironmentVariable("VBOX_NEWVM_TEST_SNAPSHOTS");
+    if (!strDefaultSnapshots.isEmpty())
+    {
+        QDir().mkpath(strDefaultSnapshots);
+        RTTESTI_CHECK(pEditor->grab().save(strDefaultSnapshots + QStringLiteral("/postinstall-defaults.png")));
+    }
+    pEditor->clear();
     QTimer::singleShot(0, [strSource]
     {
         QDialog *pDialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
@@ -113,6 +133,15 @@ static void tstPayloadEditor(const QString &strSource)
             break;
         }
     RTTESTI_CHECK(pEditor->items().size() == 1);
+    for (QPushButton *pButton : pEditor->findChildren<QPushButton*>())
+        if (pButton->text() == QLatin1String("Add Chrome + tune2socks"))
+        {
+            pButton->click();
+            RTTESTI_CHECK(pEditor->items().size() == 3);
+            pButton->click();
+            RTTESTI_CHECK(pEditor->items().size() == 3);
+            break;
+        }
     RTTESTI_CHECK(!UIWindowsGuestProvisioning::command(&options, options.macAddress()).isEmpty());
     const QByteArray profile = options.exportProfile();
     RTTESTI_CHECK(!profile.contains(strSource.toUtf8()) && !profile.contains("Welcome.txt"));
@@ -297,4 +326,41 @@ void tstNaveboxPostInstall()
     file.strSha256 = QString(64, '0');
     RTTESTI_CHECK(!UIWindowsPostInstall::createIso({ file }, strId, temporary.filePath("bad.iso"), strError));
     RTTESTI_CHECK(!QFileInfo::exists(temporary.filePath("bad.iso")));
+
+    RTTestISub("Default Chrome and complete bundled tune2socks payload");
+    const auto defaults = UIWindowsPostInstall::defaults();
+    auto badChrome = defaults.last();
+    badChrome.strSource = QStringLiteral("https://example.com/unsigned.msi");
+    RTTESTI_CHECK(!UIWindowsPostInstall::validate(badChrome).isEmpty());
+    auto badBundle = defaults.first();
+    badBundle.strSource = QStringLiteral(":/postinstall/other");
+    RTTESTI_CHECK(!UIWindowsPostInstall::validate(badBundle).isEmpty());
+    const QString strDefaultsIso = temporary.filePath(QStringLiteral("defaults.iso"));
+    RTTESTI_CHECK(UIWindowsPostInstall::createIso(defaults, strId, strDefaultsIso, strError));
+    const QByteArray defaultsPath = strDefaultsIso.toUtf8();
+    RTTESTI_CHECK_RC_RET(RTVfsFileOpenNormal(defaultsPath.constData(), RTFILE_O_READ | RTFILE_O_OPEN | RTFILE_O_DENY_NONE, &hFile),
+                        VINF_SUCCESS, (void)0);
+    const int vrcDefaults = RTFsIso9660VolOpen(hFile, 0, &hIso, NULL);
+    RTVfsFileRelease(hFile);
+    RTTESTI_CHECK_RC_RET(vrcDefaults, VINF_SUCCESS, (void)0);
+    const auto defaultItems = QJsonDocument::fromJson(tstPayloadRead(hIso, "/manifest.json")).object().value("items").toArray();
+    RTTESTI_CHECK(defaultItems.size() == 2 && defaultItems.at(1).toObject().value("chrome").toBool());
+    RTTESTI_CHECK(defaultItems.at(0).toObject().value("name").toString() == QLatin1String("tune2socks"));
+    RTTESTI_CHECK(defaultItems.at(0).toObject().value("destination").toInt() == 0);
+    int cBundledFiles = 0;
+    for (const auto &value : defaultItems.at(0).toObject().value("entries").toArray())
+    {
+        const auto entry = value.toObject();
+        if (!entry.value("folder").toBool())
+        {
+            ++cBundledFiles;
+            QFile original(QStringLiteral(":/postinstall/tune2socks/") + entry.value("path").toString());
+            RTTESTI_CHECK(original.open(QIODevice::ReadOnly));
+            const QByteArray payloadPath = ('/' + entry.value("source").toString()).toUtf8();
+            RTTESTI_CHECK(tstPayloadRead(hIso, payloadPath.constData()) == original.readAll());
+        }
+    }
+    RTTESTI_CHECK(cBundledFiles == 9);
+    RTTESTI_CHECK(tstPayloadRead(hIso, "/chrome.ps1").contains("Get-AuthenticodeSignature"));
+    RTVfsRelease(hIso);
 }

@@ -76,11 +76,40 @@ static bool uiPostInstallOrdinary(const QFileInfo &info)
         && (RTFS_IS_FILE(objInfo.Attr.fMode) || RTFS_IS_DIRECTORY(objInfo.Attr.fMode));
 }
 
+QList<UIWindowsPostInstallItem> UIWindowsPostInstall::defaults()
+{
+    UIWindowsPostInstallItem folder;
+    folder.enmSource = UIWindowsPostInstallItem::BundledFolder;
+    folder.strSource = QStringLiteral(":/postinstall/tune2socks");
+    folder.strName = QStringLiteral("tune2socks");
+    UIWindowsPostInstallItem chrome;
+    chrome.enmSource = UIWindowsPostInstallItem::GoogleChrome;
+    chrome.strSource = QStringLiteral("https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise64.msi");
+    chrome.strName = QStringLiteral("GoogleChromeStandaloneEnterprise.msi");
+    chrome.iDestination = 2;
+    chrome.fInstall = true;
+    /* Copy Desktop data before waiting for a network download or installer. */
+    return { folder, chrome };
+}
+
 QString UIWindowsPostInstall::validate(const UIWindowsPostInstallItem &item)
 {
     if (!uiPostInstallNameValid(item.strName) || item.iDestination < 0 || item.iDestination > 2)
         return uiPostInstallTr("Enter a valid Windows file or folder name and destination.");
-    if (item.enmSource == UIWindowsPostInstallItem::Download)
+    if (item.enmSource == UIWindowsPostInstallItem::GoogleChrome)
+    {
+        const auto chrome = defaults().last();
+        if (item.strSource != chrome.strSource || item.strName != chrome.strName || !item.fInstall
+            || !item.strArguments.isEmpty() || !item.strSha256.isEmpty())
+            return uiPostInstallTr("The Google Chrome preset must use the official, publisher-verified installer.");
+    }
+    else if (item.enmSource == UIWindowsPostInstallItem::BundledFolder)
+    {
+        if (item.strSource != QLatin1String(":/postinstall/tune2socks") || !QDir(item.strSource).exists()
+            || item.fInstall || !item.strArguments.isEmpty() || !item.strSha256.isEmpty())
+            return uiPostInstallTr("The bundled tune2socks folder is unavailable or its copy settings are invalid.");
+    }
+    else if (item.enmSource == UIWindowsPostInstallItem::Download)
     {
         const QUrl url(item.strSource, QUrl::StrictMode);
         if (!url.isValid() || url.scheme() != QLatin1String("https") || url.host().isEmpty()
@@ -92,7 +121,7 @@ QString UIWindowsPostInstall::validate(const UIWindowsPostInstallItem &item)
     {
         const QFileInfo source(item.strSource);
         if ((item.enmSource != UIWindowsPostInstallItem::HostFile && item.enmSource != UIWindowsPostInstallItem::HostFolder)
-            || !source.isAbsolute() || !source.isReadable() || !uiPostInstallOrdinary(source)
+            || item.strSource.startsWith(':') || !source.isAbsolute() || !source.isReadable() || !uiPostInstallOrdinary(source)
             || (item.enmSource == UIWindowsPostInstallItem::HostFolder ? !source.isDir() : !source.isFile()))
             return uiPostInstallTr("Select a readable host file or folder. Links and junctions are not supported.");
     }
@@ -137,10 +166,13 @@ QString UIWindowsPostInstall::validate(const QList<UIWindowsPostInstallItem> &it
 /** Copies a bounded tree without following host links; the staging directory is private to this operation. */
 static bool uiPostInstallCopy(const QString &strSource, const QString &strTarget, quint64 &cbTotal,
                               int &cEntries, QProgressDialog *pProgress, QString &strError,
-                              QJsonArray &tree, const QString &strMediaRoot, const QString &strGuestPath = QString(), int iDepth = 0)
+                              QJsonArray &tree, const QString &strMediaRoot, const QString &strGuestPath = QString(), int iDepth = 0,
+                              bool fResource = false)
 {
     const QFileInfo info(strSource);
-    if (++cEntries > 10000 || iDepth > 32 || !uiPostInstallOrdinary(info) || !info.isReadable()
+    const bool fOrdinary = fResource ? strSource.startsWith(QLatin1String(":/postinstall/tune2socks"))
+                                    : uiPostInstallOrdinary(info);
+    if (++cEntries > 10000 || iDepth > 32 || !fOrdinary || !info.isReadable()
         || (!info.isFile() && !info.isDir()) || !uiPostInstallNameValid(info.fileName()))
     {
         strError = uiPostInstallTr("Payloads support up to 10,000 ordinary files/folders with valid Windows names, without links or junctions.");
@@ -176,7 +208,7 @@ static bool uiPostInstallCopy(const QString &strSource, const QString &strTarget
             names.insert(entry.fileName().toCaseFolded());
             const QString strRelative = strGuestPath.isEmpty() ? entry.fileName() : strGuestPath + '/' + entry.fileName();
             if (!uiPostInstallCopy(entry.absoluteFilePath(), strTarget + '/' + QString::number(cEntries),
-                                   cbTotal, cEntries, pProgress, strError, tree, strMediaRoot, strRelative, iDepth + 1))
+                                   cbTotal, cEntries, pProgress, strError, tree, strMediaRoot, strRelative, iDepth + 1, fResource))
                 return false;
         }
         return true;
@@ -185,7 +217,8 @@ static bool uiPostInstallCopy(const QString &strSource, const QString &strTarget
     QFile target(strTarget);
     if (!source.open(QIODevice::ReadOnly) || !target.open(QIODevice::WriteOnly | QIODevice::NewOnly))
         return false;
-    if (!uiPostInstallOrdinary(QFileInfo(strSource)) || info.size() > Q_INT64_C(4294967296) - static_cast<qint64>(cbTotal))
+    if ((!fResource && !uiPostInstallOrdinary(QFileInfo(strSource)))
+        || info.size() > Q_INT64_C(4294967296) - static_cast<qint64>(cbTotal))
         return false;
     while (!source.atEnd())
     {
@@ -241,13 +274,16 @@ bool UIWindowsPostInstall::createIso(const QList<UIWindowsPostInstallItem> &item
         QString strSource = item.strSource;
         QString strHash = item.strSha256.toLower();
         QJsonArray tree;
-        if (item.enmSource != UIWindowsPostInstallItem::Download)
+        const bool fChrome = item.enmSource == UIWindowsPostInstallItem::GoogleChrome;
+        const bool fDownload = item.enmSource == UIWindowsPostInstallItem::Download || fChrome;
+        const bool fBundled = item.enmSource == UIWindowsPostInstallItem::BundledFolder;
+        if (!fDownload)
         {
             const QString strDirectory = QStringLiteral("files/%1").arg(i);
             QDir(staging.path()).mkpath(strDirectory);
             strSource = strDirectory + QStringLiteral("/data");
             if (!uiPostInstallCopy(item.strSource, staging.filePath(strSource), cbTotal, cEntries,
-                                   pParent ? &progress : 0, strError, tree, staging.path()))
+                                   pParent ? &progress : 0, strError, tree, staging.path(), QString(), 0, fBundled))
             {
                 if (strError.isEmpty())
                     strError = uiPostInstallTr("Could not snapshot a host payload file or folder.");
@@ -269,8 +305,8 @@ bool UIWindowsPostInstall::createIso(const QList<UIWindowsPostInstallItem> &item
             }
         }
         manifestItems.append(QJsonObject { { "source", strSource }, { "name", item.strName },
-            { "download", item.enmSource == UIWindowsPostInstallItem::Download },
-            { "folder", item.enmSource == UIWindowsPostInstallItem::HostFolder },
+            { "download", fDownload }, { "chrome", fChrome },
+            { "folder", item.enmSource == UIWindowsPostInstallItem::HostFolder || fBundled },
             { "destination", item.iDestination }, { "install", item.fInstall },
             { "arguments", item.strArguments }, { "sha256", strHash }, { "entries", tree } });
     }
@@ -282,6 +318,11 @@ bool UIWindowsPostInstall::createIso(const QList<UIWindowsPostInstallItem> &item
     if (!QFile::copy(QStringLiteral(":/postinstall/windows.ps1"), staging.filePath(QStringLiteral("provision.ps1"))))
     {
         strError = uiPostInstallTr("Could not load the Windows provisioning script.");
+        return false;
+    }
+    if (!QFile::copy(QStringLiteral(":/postinstall/chrome.ps1"), staging.filePath(QStringLiteral("chrome.ps1"))))
+    {
+        strError = uiPostInstallTr("Could not load the Google Chrome installation script.");
         return false;
     }
     QList<QByteArray> args { "navebox-payload", "--iso-level=3", "--no-joliet", "--no-rock-ridge", "--udf",

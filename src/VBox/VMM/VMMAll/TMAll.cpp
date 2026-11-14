@@ -209,8 +209,10 @@ VMMDECL(void) TMNotifyEndOfExecution(PVMCC pVM, PVMCPUCC pVCpu, uint64_t uTsc)
     uint64_t       cTicks = uTsc - pVCpu->tm.s.uTscStartExecuting - SUPGetTscDeltaByCpuSetIndex(pVCpu->iHostCpuSet);
     uint64_t const uCpuHz = SUPGetCpuHzFromGipBySetIndex(g_pSUPGlobalInfoPage, pVCpu->iHostCpuSet);
 # endif
-# if defined(VBOX_WITH_NATIVE_NEM) && defined(IN_RING3) /* If NEM manages the halting the vCPU can halt much longer. */
-    AssertStmt(NEMR3NeedSpecialWaitMethod(pVM) || (cTicks <= uCpuHz << 2), cTicks = uCpuHz << 2); /* max 4 sec */
+# if defined(VBOX_WITH_NATIVE_NEM) && defined(IN_RING3)
+    /* Native run calls can block beyond four seconds independently of the EMT
+     * halt method (for example WHvRunVirtualProcessor with native APIC emulation). */
+    AssertStmt(VM_IS_NEM_ENABLED(pVM) || (cTicks <= uCpuHz << 2), cTicks = uCpuHz << 2); /* max 4 sec outside NEM */
 # else
     AssertStmt(cTicks <= uCpuHz << 2, cTicks = uCpuHz << 2); /* max 4 sec */
 # endif

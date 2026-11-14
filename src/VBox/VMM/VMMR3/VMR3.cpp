@@ -1468,6 +1468,15 @@ static DECLCALLBACK(VBOXSTRICTRC) vmR3LiveDoSuspend(PVM pVM, PVMCPU pVCpu, void 
     }
 
     VMSTATE enmVMState = VMR3GetState(pVM);
+    /* An external pause or reset may already have suspended every EMT during
+     * the live pass.  Step 2 handles these states without suspending devices twice. */
+    if (   enmVMState == VMSTATE_SUSPENDED_EXT_LS
+        || enmVMState == VMSTATE_SUSPENDED_LS)
+    {
+        if (pVCpu->idCpu == 0)
+            *pfSuspended = true;
+        return VINF_EM_SUSPEND;
+    }
     AssertMsgReturn(enmVMState == VMSTATE_SUSPENDING_LS,
                     ("%s\n", VMR3GetStateName(enmVMState)),
                     VERR_VM_UNEXPECTED_UNSTABLE_STATE);

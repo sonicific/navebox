@@ -61,13 +61,21 @@
       </li>
       <li>
         <p>In <uicontrol>Post-install</uicontrol>, add host files, host folders, or direct HTTPS download links.
+          New Windows VMs select two default items: copy the bundled <filepath>tune2socks</filepath> folder
+          to Desktop, and silently install Google Chrome from its official MSI. Remove either item to opt out;
+          <uicontrol>Add Chrome + tune2socks</uicontrol> restores missing defaults. The Chrome preset chooses
+          x86/x64 for the guest and verifies the installer's valid Google LLC Authenticode signature.
+          It preserves an existing signed system Chrome installation. The tune2socks operation only copies
+          data; its batch file, proxy client and driver installer are not run automatically.</p>
+        <p>
           Choose Desktop, Public Desktop, or Downloads and a destination name for each item.
           Host data is snapshotted into a payload ISO stored beside the new VM; keep this media until
           Windows setup finishes. No shared host folder is required. Downloads run inside the guest and
           require working guest networking. Existing destination files and folders are preserved.</p>
         <p>Items are copied by default. To install an EXE or MSI, explicitly enable automatic installation.
           Supply the EXE vendor's silent arguments; MSI automatically includes <codeph>/qn /norestart</codeph>.
-          Downloaded installers require the vendor's SHA-256 hash. Local files are hashed during packaging;
+          Custom downloaded installers require the vendor's SHA-256 hash. The built-in Chrome action instead
+          requires a valid Google publisher signature. Local files are hashed during packaging;
           a supplied hash must match. Installation runs as the Windows setup administrator at first sign-in.</p>
         <p>The limit is 32 items, 10,000 host entries, 32 nested folders, 4 GiB of host data, and 2 GiB per download.
           Host links and junctions are rejected. File and folder names must be valid Windows names of at most
